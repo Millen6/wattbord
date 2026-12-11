@@ -1,0 +1,940 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wattbord</title>
+<meta name="claude:search" content="Wattbord is een schermvullende fietsapp voor een slimme trainer: je kiest een workout op soort en tijd, verbindt de trainer via Bluetooth en de app zet per blok het wattage (ERG). Tijdens het rijden toont een donker scorebord een grote aftelklok, doelwatt, je eigen watt, cadans en hartslag, met een gekleurde profielgrafiek van de hele rit. Er is een demo zonder trainer. Ook wel indoor cycling app, ERG-trainer of intervaltimer.">
+<meta name="theme-color" content="#101317">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600;700&display=swap">
+<style>
+/* VOICE: a coach's scoreboard on the wall of a home gym: calm, dark, readable from three metres.
+   IDEA: the velodrome board: one huge number at a time, colour carries the training zone.
+   PICTURE: the workout profile as coloured blocks, with a white marker that walks through it.
+   COLOUR and TYPE: near-black ground, zone colours grey, blue, green, yellow, orange, red, violet; Barlow Condensed numbers, Barlow text.
+   LAYOUT: home is a picker beside a live preview; the ride screen is a full-viewport grid that turns on its side for the tablet. */
+:root{--bg:#101317;--card:#181d23;--card2:#20262e;--line:#2b323b;--ink:#f1f4f7;--mut:#99a5b2;
+--z1:#8391a1;--z2:#3d9df3;--z3:#2fbf71;--z4:#f2c12e;--z5:#ff8a3d;--z6:#ff4f5e;--zv:#b47cff;--go:#2fbf71;color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink)}
+body{font:16px/1.5 Barlow,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+.num{font-family:"Barlow Condensed",Barlow,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--z2);outline-offset:2px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px max(4vw,16px);position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:9px;font:700 24px/1 "Barlow Condensed",Barlow,sans-serif;letter-spacing:.02em}
+.brand svg{width:30px;height:30px;flex:none}
+.pills{display:flex;gap:8px;justify-content:flex-end}
+@media(max-width:440px){.brand span{display:none}.pills{gap:6px}.pill{padding:0 11px;font-size:14px}}
+.pill{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:var(--card);font-weight:600;font-size:15px}
+.dot{width:10px;height:10px;border-radius:50%;background:#4a535e;flex:none}
+.pill.ok .dot{background:var(--go)}.pill.busy .dot{background:var(--z5);animation:blink 1s infinite}
+@keyframes blink{50%{opacity:.2}}
+.iconbtn{width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card);display:grid;place-items:center;font:700 24px/1 "Barlow Condensed",sans-serif;flex:none}
+.iconbtn svg{width:22px;height:22px}
+.banner{margin:12px max(4vw,16px) 0;padding:12px 14px;border-radius:14px;background:#2a2412;border:1px solid #5c4a12;color:#f6e7b0;font-size:15px}
+</style>
+<header class="top" id="top">
+  <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#20262e"/><path d="M18 4 8 18h7l-2 10 11-15h-7l1-9z" fill="#f2c12e"/></svg><span>Wattbord</span></div>
+  <div class="pills">
+    <button class="pill" id="p-tr" data-act="conn-trainer"><span class="dot"></span><span class="lab">Kickr</span></button>
+    <button class="pill" id="p-hr" data-act="conn-hr"><span class="dot"></span><span class="lab">Hartslag</span></button>
+    <button class="iconbtn" data-act="settings" aria-label="Instellingen"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.2" fill="none" stroke="currentColor" stroke-width="3.6" stroke-dasharray="3.1 2.55"/><circle cx="12" cy="12" r="5" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+  </div>
+</header>
+<div class="banner" id="framed" hidden>Dit is een voorbeeld binnen Claude. Bluetooth werkt hier niet; probeer de demo. Op je eigen link in Chrome verbind je wel met je Kickr.</div>
+
+<style>
+.home{display:grid;gap:8px 28px;padding:18px max(4vw,16px) 130px;max-width:1240px;margin:0 auto;grid-template-areas:"pick" "preview" "extra"}
+.pick{grid-area:pick}.preview{grid-area:preview}.extra{grid-area:extra}
+@media(min-width:900px){.home{grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);grid-template-areas:"pick preview" "extra preview";align-items:start;padding-bottom:48px}.preview{position:sticky;top:86px}}
+h1{font:700 clamp(32px,4.6vw,46px)/1.05 "Barlow Condensed",Barlow,sans-serif;margin:6px 0 14px;text-wrap:balance}
+h2{font:600 15px/1.2 Barlow,sans-serif;color:var(--mut);margin:24px 0 10px}
+.firstrun{background:var(--card2);border:1px solid #5c4a12;border-radius:16px;padding:14px;display:grid;gap:10px;margin-bottom:8px}
+.types{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+@media(min-width:600px){.types{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.type{text-align:left;padding:12px 14px;border-radius:14px;border:2px solid transparent;background:var(--card);display:grid;gap:3px;align-content:start;min-height:92px;position:relative}
+.type b{font-size:17px;display:flex;align-items:center;gap:8px;line-height:1.25}
+.type b i{width:11px;height:11px;border-radius:3px;background:var(--c);flex:none}
+.type small{color:var(--mut);font-size:14px;line-height:1.35}
+.type .tag{font-size:12.5px;font-weight:600;color:var(--mut);margin-top:4px}
+.type.on{border-color:var(--c);background:var(--card2)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.chip{min-width:58px;min-height:46px;padding:0 12px;border-radius:12px;border:1px solid var(--line);background:var(--card);font:700 20px/1 "Barlow Condensed",sans-serif}
+.chip.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.chip:disabled{opacity:.3;cursor:default}
+.unit{color:var(--mut);margin-left:4px}
+.scale{display:flex;align-items:center;gap:12px}
+.scale output{font:700 30px/1 "Barlow Condensed",sans-serif;min-width:76px;text-align:center}
+.note{color:var(--mut);font-size:14.5px;margin:8px 0 0}
+.ftp{margin-top:12px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.ftp b{font-size:22px}
+.link{background:none;border:0;padding:0 2px;color:#7fbaf7;text-decoration:underline;text-underline-offset:3px;min-height:44px;font-weight:600}
+.field{display:grid;gap:6px}.field label{color:var(--mut);font-size:14px}
+.field input{min-height:50px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:700 24px/1 "Barlow Condensed",sans-serif;padding:0 14px;width:100%}
+</style>
+<main id="home" class="home"></main>
+
+<style>
+.preview{background:var(--card);border-radius:20px;padding:18px;border:1px solid var(--line)}
+.pv-kick{color:var(--mut);font-size:14px;font-weight:600}
+.pv-name{font:700 clamp(30px,3.6vw,40px)/1.05 "Barlow Condensed",sans-serif;margin-top:2px;text-wrap:balance}
+.pv-meta{color:var(--mut);margin-top:6px;font-size:15.5px}
+.load{display:inline-block;margin-top:10px;font-size:14px;font-weight:600;padding:5px 11px;border-radius:999px;background:var(--card2)}
+.fig{position:relative;height:clamp(150px,24vw,230px);margin:16px 0 6px}
+.fig svg,.r-fig svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.axis{display:flex;justify-content:space-between;gap:10px;color:var(--mut);font-size:13px}
+details{margin-top:10px}summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--mut);font-weight:600}
+.blocks{list-style:none;margin:0;padding:0}
+.blocks li{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:15px;align-items:baseline}
+.blocks .t,.blocks .w{font-family:"Barlow Condensed",sans-serif;font-size:18px}
+.blocks .t{color:var(--mut)}.blocks .w{text-align:right;white-space:nowrap}
+.blocks i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:8px;background:var(--c)}
+.blocks small{color:var(--mut);white-space:nowrap}
+.startbar{position:fixed;left:0;right:0;bottom:0;z-index:6;padding:14px max(4vw,16px) calc(14px + env(safe-area-inset-bottom));background:linear-gradient(rgba(16,19,23,0),var(--bg) 35%);display:flex;gap:10px}
+@media(min-width:900px){.startbar{position:static;padding:16px 0 0;background:none}}
+.btn{min-height:56px;border-radius:14px;border:0;padding:0 22px;font-weight:700;font-size:19px}
+.btn.go{flex:1;background:var(--go);color:#062111}
+.btn.ghost{background:var(--card2);border:1px solid var(--line)}
+.list{display:grid;gap:8px}
+.row{display:flex;align-items:center;gap:12px;padding:8px 14px;border-radius:14px;background:var(--card);border:1px solid var(--line)}
+.row.on{border-color:var(--ink)}
+.row .main{flex:1;min-width:0;text-align:left;background:none;border:0;padding:6px 0;min-height:44px}
+.row b{display:block;font-weight:600}.row small{color:var(--mut);font-size:14px}
+.help ul{margin:0;padding-left:20px;color:var(--mut);display:grid;gap:8px;font-size:15px}
+</style>
+
+<style>
+.ride{position:fixed;inset:0;z-index:20;background:#0b0d10;display:grid;gap:clamp(8px,1.6vmin,18px);padding:clamp(12px,2.4vmin,28px) clamp(14px,3vmin,36px) calc(clamp(12px,2.4vmin,28px) + env(safe-area-inset-bottom));grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto auto minmax(80px,1fr) auto auto;grid-template-areas:"top" "clock" "watts" "small" "fig" "next" "ctrl"}
+@media (orientation:landscape) and (min-width:700px){.ride{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto minmax(70px,.5fr) auto;grid-template-areas:"top top" "clock watts" "small small" "fig fig" "next ctrl"}}
+.r-top{grid-area:top;display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
+.r-step{display:grid;gap:2px}
+.r-idx{color:var(--mut);font-size:clamp(14px,2.1vmin,21px);font-weight:600}
+.r-name{font:700 clamp(26px,5vmin,58px)/1.04 "Barlow Condensed",sans-serif;text-wrap:balance}
+.r-cad{color:var(--mut);font-size:clamp(15px,2.3vmin,23px)}
+.r-total{font-size:clamp(22px,3.8vmin,42px);text-align:right;white-space:nowrap;line-height:1.1}.r-total span{color:var(--mut)}
+.r-clock{grid-area:clock;font-size:clamp(84px,25vmin,320px);line-height:.88;font-weight:700;display:flex;align-items:center;justify-content:center;letter-spacing:.01em}
+.r-watts{grid-area:watts;display:grid;grid-template-columns:1fr 1fr;gap:clamp(8px,2vmin,24px);align-content:center}
+.wbox{background:#14181d;border-radius:18px;padding:clamp(8px,1.6vmin,18px) 8px;text-align:center;border:2px solid #20262d}
+.wbox .lbl{color:var(--mut);font-size:clamp(14px,2.2vmin,22px);font-weight:600}
+.wbox .v{font-size:clamp(56px,15vmin,190px);line-height:.95;font-weight:700}
+.wbox .u{color:var(--mut);font-size:clamp(13px,1.9vmin,19px)}
+.bias{color:var(--z5);font-weight:700}
+.wbox.now[data-st=good]{border-color:var(--go)}.wbox.now[data-st=good] .v{color:var(--go)}
+.wbox.now[data-st=low] .v{color:#8cc6ff}.wbox.now[data-st=high] .v{color:var(--z5)}
+.r-small{grid-area:small;display:flex;justify-content:center;gap:clamp(18px,6vmin,72px);font-size:clamp(26px,4.8vmin,54px);flex-wrap:wrap;line-height:1.1}
+.r-small small{font-family:Barlow,sans-serif;font-size:.42em;color:var(--mut);margin-left:6px}
+.r-fig{grid-area:fig;position:relative;min-height:70px}
+.r-next{grid-area:next;font-size:clamp(17px,2.6vmin,28px);color:var(--mut);align-self:center}.r-next b{color:var(--ink)}
+.r-ctrl{grid-area:ctrl;display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.r-ctrl button{min-height:clamp(52px,7.5vmin,76px);min-width:clamp(58px,8.5vmin,96px);border-radius:14px;border:1px solid #2a3139;background:#171c22;font-weight:700;font-size:clamp(16px,2.4vmin,25px);padding:0 14px}
+.r-ctrl .pz{background:var(--ink);color:#0b0d10;border-color:var(--ink)}
+.paused .r-clock{opacity:.3}
+@media (orientation:portrait){.r-ctrl{flex-wrap:nowrap;gap:6px}.r-ctrl button{flex:1 1 0;min-width:0;padding:0 4px;font-size:clamp(15px,2.2vmin,22px)}}
+</style>
+<div id="ride" class="ride" hidden></div>
+
+<style>
+.done{position:fixed;inset:0;z-index:25;overflow:auto;background:var(--bg);padding:24px max(4vw,16px) 48px}
+.done .wrap{max-width:860px;margin:0 auto}
+.kicker{color:var(--mut);font-weight:600;margin:0}
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:18px 0}
+@media(min-width:620px){.stats{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.stat{background:var(--card);border-radius:14px;padding:12px 14px}
+.stat b{display:block;font:700 34px/1.05 "Barlow Condensed",sans-serif;white-space:nowrap}.stat small{color:var(--mut)}
+.testres{background:var(--card2);border:1px solid var(--line);border-radius:16px;padding:16px;margin:14px 0;display:grid;gap:10px}
+.testres h3{margin:0;font:700 30px/1.1 "Barlow Condensed",sans-serif}.testres p{margin:0;color:var(--mut)}
+.btns{display:flex;gap:10px;flex-wrap:wrap}.btns .btn{flex:1 1 200px}
+.sheet{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.62);display:grid;place-items:end center;padding:14px}
+@media(min-width:600px){.sheet{place-items:center}}
+.sheet .box{width:min(520px,100%);background:var(--card);border:1px solid var(--line);border-radius:20px;padding:18px;display:grid;gap:12px;max-height:90vh;overflow:auto}
+.sheet h3{margin:0;font:700 28px/1.1 "Barlow Condensed",sans-serif}
+.sheet p{margin:0;color:var(--mut)}
+.sheet textarea{width:100%;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:10px;font:15px/1.4 Barlow,sans-serif}
+.toggle{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px}
+.toggle input{width:24px;height:24px;accent-color:var(--go);flex:none}
+.toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);z-index:50;background:var(--ink);color:var(--bg);padding:11px 16px;border-radius:12px;font-weight:600;max-width:min(92vw,520px);text-align:center}
+</style>
+<div id="done" class="done" hidden></div>
+<div id="sheet" class="sheet" hidden></div>
+<div id="toast" class="toast" role="status" hidden></div>
+
+<script>
+{
+'use strict';
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('wattbord.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem('wattbord.' + k, JSON.stringify(v)); } catch (e) { /* no storage here */ } }
+};
+const FRAMED = (() => { try { return window.top !== window; } catch (e) { return true; } })();
+
+const S = {
+  set: Object.assign({ ftp: 200, sound: true, voice: true, ftpSet: false }, store.get('settings', {})),
+  pick: Object.assign({ type: 'sweetspot', min: 45, scale: 100, custom: null }, store.get('pick', {})),
+  custom: store.get('custom', []),
+  hist: store.get('hist', []),
+  trainer: null, real: null, hr: null,
+  live: { w: null, cad: null, kmh: null, hr: null, at: 0, hrAt: 0 }, buf: [],
+  ride: null, lastEntry: null
+};
+const saveSet = () => store.set('settings', S.set);
+const savePick = () => store.set('pick', S.pick);
+
+/* ---------- formatting ---------- */
+const pad2 = n => String(n).padStart(2, '0');
+const mmss = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return (h ? h + ':' + pad2(m) : m) + ':' + pad2(x); };
+const durTxt = s => s < 60 ? s + ' s' : s % 60 ? mmss(s) : s / 60 + ' min';
+const cadTxt = c => c ? 'Cadans ' + c.replace('-', ' tot ') + ' rpm' : '';
+const dateTxt = d => d.toLocaleDateString('nl-NL', { weekday: 'short', day: 'numeric', month: 'short' });
+
+/* ---------- workouts ---------- */
+const TYPES = [
+  { id: 'herstel', naam: 'Herstel', zw: 'licht', c: 'z1', kort: 'Benen los, heel rustig doortrappen.' },
+  { id: 'duur', naam: 'Duur', zw: 'licht', c: 'z2', kort: 'Zone 2 met korte cadansblokjes.' },
+  { id: 'tempo', naam: 'Tempo', zw: 'middel', c: 'z3', kort: 'Lange blokken op 83% van je FTP.' },
+  { id: 'sweetspot', naam: 'Sweet spot', zw: 'middel', c: 'z4', kort: 'Blokken op 90%: veel winst per minuut.' },
+  { id: 'drempel', naam: 'Drempel', zw: 'zwaar', c: 'z4', kort: 'Blokken op je FTP.' },
+  { id: 'overunder', naam: 'Over-unders', zw: 'zwaar', c: 'z5', kort: 'Wisselen net onder en net boven je FTP.' },
+  { id: 'vo2', naam: 'VO2max', zw: 'zwaar', c: 'z6', kort: 'Korte, harde blokken op 112 tot 130%.' },
+  { id: 'piramide', naam: 'Piramide', zw: 'zwaar', c: 'z5', kort: 'Op en af: 1, 2, 3, 4, 3, 2, 1 minuut.' },
+  { id: 'sprint', naam: 'Sprints', zw: 'zwaar', c: 'zv', kort: 'Sprints van 20 s, alles eruit.' },
+  { id: 'test', naam: 'FTP-test', zw: 'zwaar', c: 'z6', kort: 'Ramptest: elke minuut 20 W zwaarder.' }
+];
+const TYPE = Object.fromEntries(TYPES.map(t => [t.id, t]));
+const MINS = [20, 30, 45, 60, 75, 90];
+const LOAD = { licht: 'Licht: past prima rond je runs', middel: 'Middelzwaar: liever niet de dag voor een harde run', zwaar: 'Zwaar: telt als harde dag' };
+
+const st = (d, p, txt, o) => Object.assign({ d: Math.round(d), p, p2: null, txt, cad: '85-95', mode: 'erg' }, o || {});
+function pickReps(M, works, restOf, minN, maxN) {
+  let best = null;
+  for (const W of works) {
+    const R = restOf(W), n = Math.min(maxN, Math.floor((M + R) / (W + R)));
+    if (n < minN) continue;
+    const work = n * W;
+    if (!best || work > best.work || (work === best.work && W > best.W)) best = { W, R, n, work };
+  }
+  return best;
+}
+function reps(b, work, rest) { const out = []; for (let i = 0; i < b.n; i++) { out.push(...work(i)); if (i < b.n - 1) out.push(...rest(i)); } return out; }
+const MAIN = {
+  herstel(M) { const out = []; for (let i = 0; i < Math.floor(M / 300); i++) out.push(st(270, .52, 'Rustig, licht verzet'), st(30, .55, 'Snel trappen, licht verzet', { cad: '100+' })); return { naam: 'Herstel', steps: out }; },
+  duur(M) { const out = []; for (let i = 0; i < Math.floor(M / 600); i++) out.push(st(540, .68, 'Duur: zone 2'), st(60, .7, 'Cadansblok: snel trappen', { cad: '100-110' })); return { naam: 'Duur', steps: out }; },
+  tempo(M) {
+    const b = pickReps(M, [300, 360, 600, 900, 1200], W => W <= 360 ? 120 : W <= 600 ? 180 : 240, 2, 3);
+    if (!b) return MAIN.duur(M);
+    return { naam: `Tempo ${b.n} × ${b.W / 60}`, steps: reps(b, () => [st(b.W, .83, 'Tempo: stevig, rustig ademen')], () => [st(b.R, .55, 'Rustig')]) };
+  },
+  sweetspot(M) {
+    const b = pickReps(M, [300, 480, 600, 720, 900, 1200], W => W <= 300 ? 120 : W <= 600 ? 180 : W <= 720 ? 240 : 300, 2, 4);
+    if (!b) return MAIN.tempo(M);
+    return { naam: `Sweet spot ${b.n} × ${b.W / 60}`, steps: reps(b, () => [st(b.W, .9, 'Sweet spot: stevig, nog net praten')], () => [st(b.R, .55, 'Rustig')]) };
+  },
+  drempel(M) {
+    const b = pickReps(M, [240, 300, 360, 480, 600, 720, 900], W => Math.max(120, Math.round(W / 120) * 60), 2, 5);
+    if (!b) return MAIN.sweetspot(M);
+    return { naam: `Drempel ${b.n} × ${b.W / 60}`, steps: reps(b, () => [st(b.W, 1, 'Drempel: op je FTP')], () => [st(b.R, .55, 'Rustig')]) };
+  },
+  overunder(M) {
+    const b = pickReps(M, [540, 720], () => 240, 1, 4);
+    if (!b) return MAIN.drempel(M);
+    const k = b.W / 180;
+    return { naam: `Over-unders ${b.n} × ${b.W / 60}`, steps: reps(b, () => { const o = []; for (let j = 0; j < k; j++) o.push(st(120, .95, 'Net onder je FTP'), st(60, 1.05, 'Net boven je FTP', { cad: '90-100' })); return o; }, () => [st(b.R, .55, 'Rustig')]) };
+  },
+  vo2(M) {
+    if (M < 900) {
+      const b = pickReps(M, [480], () => 240, 1, 3);
+      if (!b) return MAIN.drempel(M);
+      return { naam: `30/30 ${b.n} × 8`, steps: reps(b, () => { const o = []; for (let j = 0; j < 8; j++) o.push(st(30, 1.3, 'Hard!', { cad: '95-105' }), st(30, .5, 'Rust')); return o; }, () => [st(b.R, .5, 'Rustig')]) };
+    }
+    const b = pickReps(M, [180, 240], W => W, 3, 6);
+    if (!b) return MAIN.drempel(M);
+    return { naam: `VO2max ${b.n} × ${b.W / 60}`, steps: reps(b, () => [st(b.W, b.W === 180 ? 1.18 : 1.12, 'VO2max: diep en snel ademen', { cad: '95-105' })], () => [st(b.R, .5, 'Rustig')]) };
+  },
+  piramide(M) {
+    const pat = M >= 1920 ? [1, 2, 3, 4, 3, 2, 1] : M >= 1080 ? [1, 2, 3, 2, 1] : [1, 2, 1], out = [];
+    pat.forEach((m, i) => { out.push(st(m * 60, 1.08, `Piramide: ${m} min boven je FTP`, { cad: '90-100' })); if (i < pat.length - 1) out.push(st(m * 60, .5, 'Rustig')); });
+    return { naam: `Piramide tot ${Math.max(...pat)} min`, steps: out };
+  },
+  sprint(M) {
+    const rep = M < 1500 ? 180 : 300, n = Math.max(1, Math.min(10, Math.floor((M - 300) / rep)));
+    const out = [st(180, .75, 'Aanzetten: iets stevig'), st(120, .55, 'Rustig')];
+    for (let i = 0; i < n; i++) out.push(st(20, 1.6, 'Sprint! Alles eruit', { mode: 'vrij', cad: '110+' }), st(rep - 20, .5, 'Rustig uitrijden'));
+    return { naam: `Sprints ${n} × 20 s`, steps: out };
+  }
+};
+function rampTest() {
+  const f = S.set.ftp, w0 = Math.max(80, Math.round(f * .05) * 10), steps = [st(300, .45, 'Inrijden', { p2: .6 })];
+  for (let w = w0; w <= f * 2; w += 20) steps.push(st(60, w / f, 'Ramp: volhouden tot het niet meer gaat', { abs: w, test: true, cad: '85-100' }));
+  steps.push(st(300, .45, 'Uitrijden', { p2: .35, cool: true }));
+  return { naam: 'FTP-test (ramp)', type: 'test', steps, note: `Start op ${w0} W, elke minuut 20 W erbij, tot je stopt. Meestal 20 tot 30 min.` };
+}
+function scaleSteps(steps, scale) {
+  const sc = scale / 100;
+  if (sc === 1) return;
+  for (const s of steps) {
+    if (s.mode !== 'erg' || s.test || s.warm || s.cool) continue;
+    if (s.p >= .76) s.p = Math.round(s.p * sc * 1000) / 1000;
+    if (s.p2 != null && s.p2 >= .76) s.p2 = Math.round(s.p2 * sc * 1000) / 1000;
+  }
+}
+function build(type, min, scale) {
+  if (type === 'test') return rampTest();
+  const t = TYPE[type] || TYPE.sweetspot, hard = t.zw === 'zwaar';
+  const wu = min <= 30 ? 300 : 600, cd0 = min <= 30 ? 180 : 300;
+  const steps = [st(wu, .45, 'Inrijden: rustig opbouwen', { p2: t.id === 'herstel' ? .55 : .65, warm: true })];
+  let M = min * 60 - wu - cd0;
+  if (hard && min >= 45) { steps.push(st(60, 1, 'Opener: even voelen', { cad: '90-100' }), st(120, .55, 'Rustig'), st(60, 1.05, 'Opener', { cad: '90-100' }), st(120, .55, 'Rustig')); M -= 360; }
+  const m = MAIN[t.id](M), main = m.steps.slice();
+  const fill = M - main.reduce((a, s) => a + s.d, 0);
+  let cd = cd0;
+  if (fill >= 60) main.push(st(fill, t.id === 'herstel' ? .52 : .62, 'Rustig doortrappen')); else cd += Math.max(0, fill);
+  steps.push(...main, st(cd, .6, 'Uitrijden', { p2: .45, cool: true }));
+  scaleSteps(steps, scale);
+  const naam = (t.id === 'herstel' || t.id === 'duur' ? `${m.naam} ${min} min` : m.naam) + (scale !== 100 ? ` (${scale}%)` : '');
+  return { naam, type: t.id, steps };
+}
+function fromLink(o) {
+  if (!o || typeof o !== 'object' || !Array.isArray(o.b) || !o.b.length || o.b.length > 300) throw new Error('vorm');
+  const steps = o.b.map(r => {
+    if (!Array.isArray(r)) throw new Error('blok');
+    const d = +r[0], p = +r[1], p2 = r[2] ? +r[2] : null;
+    if (!(d >= 5 && d <= 7200) || !(p >= 0 && p <= 300) || (p2 != null && !(p2 >= 0 && p2 <= 300))) throw new Error('waarde');
+    return st(d, p / 100, String(r[3] || 'Blok').slice(0, 80), { p2: p2 != null ? p2 / 100 : null, cad: String(r[4] || '').slice(0, 12), mode: r[5] === 'v' ? 'vrij' : 'erg' });
+  });
+  return { naam: String(o.n || 'Workout van Claude').slice(0, 80), type: 'custom', steps, uitleg: String(o.u || '').slice(0, 400) };
+}
+function current() {
+  if (S.pick.custom) {
+    const c = S.custom.find(x => x.id === S.pick.custom);
+    if (c) { try { const w = fromLink(c.o); scaleSteps(w.steps, S.pick.scale); if (S.pick.scale !== 100) w.naam += ` (${S.pick.scale}%)`; return w; } catch (e) { /* fall back below */ } }
+    S.pick.custom = null; savePick();
+  }
+  return build(S.pick.type, S.pick.min, S.pick.scale);
+}
+function summary(w) {
+  if (w.type === 'test') return { T: null };
+  let T = 0, sw = 0, s4 = 0;
+  for (const s of w.steps) { const p = s.mode === 'vrij' ? 1.2 : s.p2 != null ? (s.p + s.p2) / 2 : s.p; T += s.d; sw += s.d * p; s4 += s.d * p ** 4; }
+  const np = Math.pow(s4 / T, .25);
+  return { T, avg: Math.round(sw / T * S.set.ftp), tss: Math.round(T / 3600 * np * np * 100) };
+}
+const zoneN = p => p < .56 ? 1 : p < .76 ? 2 : p < .88 ? 3 : p < 1.05 ? 4 : p < 1.2 ? 5 : 6;
+const zc = s => s.mode === 'vrij' ? 'var(--zv)' : 'var(--z' + zoneN(s.p2 != null ? Math.max(s.p, s.p2) : s.p) + ')';
+const wattsTxt = s => s.mode === 'vrij' ? 'alles' : s.p2 != null ? `${Math.round(s.p * S.set.ftp)} tot ${Math.round(s.p2 * S.set.ftp)} W` : `${s.abs || Math.round(s.p * S.set.ftp)} W`;
+
+function profileSVG(steps, marker) {
+  const total = steps.reduce((a, s) => a + s.d, 0);
+  const top = Math.max(1.4, ...steps.map(s => s.mode === 'vrij' ? 1.6 : Math.max(s.p, s.p2 || 0))) * 1.06;
+  let t = 0, parts = '';
+  for (const s of steps) {
+    const a = s.mode === 'vrij' ? 1.6 : s.p, b = s.mode === 'vrij' ? 1.6 : s.p2 != null ? s.p2 : s.p;
+    parts += `<polygon points="${t},${top} ${t},${(top - a).toFixed(3)} ${t + s.d},${(top - b).toFixed(3)} ${t + s.d},${top}" style="fill:${zc(s)}" stroke="#0b0d10" stroke-width="1" vector-effect="non-scaling-stroke"/>`;
+    t += s.d;
+  }
+  const ftp = `<line x1="0" x2="${total}" y1="${(top - 1).toFixed(3)}" y2="${(top - 1).toFixed(3)}" stroke="rgba(255,255,255,.55)" stroke-width="1.5" stroke-dasharray="5 5" vector-effect="non-scaling-stroke"/>`;
+  const mk = marker ? `<rect class="cover" x="0" y="0" width="0" height="${top}" fill="rgba(11,13,16,.6)"/><rect class="marker" x="0" y="0" width="${(total * .005).toFixed(1)}" height="${top}" fill="#fff"/>` : '';
+  return `<svg viewBox="0 0 ${total} ${top.toFixed(3)}" preserveAspectRatio="none" aria-hidden="true">${parts}${ftp}${mk}</svg>`;
+}
+
+/* ---------- home ---------- */
+function blocksHTML(w) {
+  const out = []; let t = 0;
+  for (let i = 0; i < w.steps.length; i++) {
+    const s = w.steps[i];
+    if (s.test) {
+      let j = i; while (j + 1 < w.steps.length && w.steps[j + 1].test) j++;
+      out.push(`<li style="--c:var(--z6)"><span class="t">${mmss(t)}</span><span><i></i>Ramp: elke minuut 20 W erbij, tot je stopt</span><span class="w">vanaf ${s.abs} W</span></li>`);
+      for (let k = i; k <= j; k++) t += w.steps[k].d;
+      i = j; continue;
+    }
+    out.push(`<li style="--c:${zc(s)}"><span class="t">${mmss(t)}</span><span><i></i>${esc(s.txt)} <small>${durTxt(s.d)}</small></span><span class="w">${wattsTxt(s)}</span></li>`);
+    t += s.d;
+  }
+  return out.join('');
+}
+function renderHome() {
+  const w = current(), sm = summary(w), test = w.type === 'test', custom = w.type === 'custom';
+  const first = !S.set.ftpSet;
+  $('#home').innerHTML = `
+  <section class="pick">
+    ${first ? `<div class="firstrun"><b>Eerst je FTP</b><span class="note" style="margin:0">Alle wattages rekent de app uit je FTP.</span><div class="field"><label for="ftp1">FTP in watt</label><input id="ftp1" type="number" inputmode="numeric" min="80" max="500" value="${S.set.ftp}"></div><button class="btn ghost" data-act="ftp1">Opslaan</button></div>` : ''}
+    <h1>Wat rijd je vandaag?</h1>
+    <div class="types" role="radiogroup" aria-label="Soort workout">${TYPES.map(x => { const on = !custom && S.pick.type === x.id; return `<button class="type${on ? ' on' : ''}" style="--c:var(--${x.c})" data-act="type" data-id="${x.id}" role="radio" aria-checked="${on}"><b><i></i>${x.naam}</b><small>${x.kort}</small><span class="tag">${x.zw[0].toUpperCase() + x.zw.slice(1)}</span></button>`; }).join('')}</div>
+    <h2>Hoe lang?</h2>
+    <div class="chips">${MINS.map(m => `<button class="chip${S.pick.min === m ? ' on' : ''}" data-act="min" data-m="${m}"${test || custom ? ' disabled' : ''}>${m}</button>`).join('')}<span class="unit">min</span></div>
+    ${test ? '<p class="note">Een ramptest duurt tot je stopt.</p>' : custom ? '<p class="note">Een workout van Claude heeft zijn eigen lengte.</p>' : ''}
+    <h2>Intensiteit</h2>
+    <div class="scale"><button class="iconbtn" data-act="scale" data-d="-5" aria-label="Lichter">−</button><output class="num">${S.pick.scale}%</output><button class="iconbtn" data-act="scale" data-d="5" aria-label="Zwaarder">+</button></div>
+    <p class="note">Geldt voor de stevige blokken. Inrijden en rust blijven gelijk.</p>
+    <div class="ftp"><span>FTP <b class="num">${S.set.ftp} W</b></span><button class="link" data-act="settings">Aanpassen</button></div>
+  </section>
+  <section class="preview" aria-live="polite">
+    <div class="pv-kick">${custom ? 'Van Claude' : 'Je workout'}</div>
+    <div class="pv-name">${esc(w.naam)}</div>
+    <div class="pv-meta">${test ? esc(w.note) : `${durTxt(sm.T)} · gemiddeld ${sm.avg} W · TSS ${sm.tss}`}</div>
+    ${custom ? (w.uitleg ? `<p class="note">${esc(w.uitleg)}</p>` : '') : `<span class="load">${LOAD[TYPE[w.type].zw]}</span>`}
+    <div class="fig">${profileSVG(w.steps, false)}</div>
+    <div class="axis"><span>0:00</span><span>Stippellijn: je FTP</span><span>${test ? '' : mmss(sm.T)}</span></div>
+    <details><summary>Alle blokken</summary><ol class="blocks">${blocksHTML(w)}</ol></details>
+    <div class="startbar"><button class="btn go" data-act="start">Start</button><button class="btn ghost" data-act="demo">Demo</button></div>
+  </section>
+  <section class="extra">
+    ${S.custom.length ? `<h2>Van Claude</h2><div class="list">${S.custom.map(c => `<div class="row${S.pick.custom === c.id ? ' on' : ''}"><button class="main" data-act="pickc" data-id="${esc(c.id)}"><b>${esc(c.o.n || 'Workout')}</b><small>${durTxt(c.T)}</small></button><button class="link" data-act="delc" data-id="${esc(c.id)}">Verwijder</button></div>`).join('')}</div>` : ''}
+    ${S.hist.length ? `<h2>Laatste ritten</h2><div class="list">${S.hist.slice(0, 6).map((h, i) => `<div class="row"><div class="main"><b>${esc(h.n)}</b><small>${esc(h.d)} · ${Math.round(h.sec / 60)} min · gem. ${h.avg} W · NP ${h.np} W${h.tss ? ' · TSS ' + h.tss : ''}${h.ftp2 ? ' · FTP-test ' + h.ftp2 + ' W' : ''}</small></div><button class="link" data-act="copyh" data-i="${i}">Kopieer</button></div>`).join('')}</div>` : ''}
+    <details class="help"><summary>Goed om te weten</summary><ul>
+      <li>Bluetooth werkt in Chrome op Android, Windows en Mac. Niet in de Claude-app en niet op een iPad of iPhone.</li>
+      <li>Tik bovenaan op Kickr en kies je trainer. Trap even, dan is hij wakker.</li>
+      <li>Hartslag: zet op je Garmin hartslag uitzenden aan, of gebruik een borstband.</li>
+      <li>Neem je de rit ook op met je Garmin? Start daar een fietsactiviteit binnen zonder workout, anders sturen horloge en app allebei de Kickr aan.</li>
+      <li>Sprints rijd je zonder vast wattage: de app zet de Kickr dan op een lichte helling en jij schakelt zelf.</li>
+      <li>Een presentatieklikker werkt: volgende is zwaarder, vorige is lichter, de knop voor een zwart scherm is pauze.</li>
+      <li>Op je tablet: kies in Chrome Toevoegen aan startscherm. Dan opent Wattbord als app, schermvullend.</li>
+    </ul></details>
+  </section>`;
+}
+
+/* ---------- Bluetooth ---------- */
+const U = { ftms: 0x1826, ibd: 0x2ad2, fcp: 0x2ad9, feat: 0x2acc, prange: 0x2ad8, cps: 0x1818, cpm: 0x2a63, wahoo: 'a026e005-0a7d-4ab3-97fa-f1500f9feb8b', hrs: 0x180d, hrm: 0x2a37 };
+const u16 = w => [w & 255, (w >> 8) & 255];
+function parseIbd(v) {
+  const d = {};
+  try {
+    const f = v.getUint16(0, true); let o = 2;
+    if (!(f & 1)) { d.kmh = v.getUint16(o, true) / 100; o += 2; }
+    if (f & 2) o += 2;
+    if (f & 4) { d.cad = v.getUint16(o, true) / 2; o += 2; }
+    if (f & 8) o += 2;
+    if (f & 16) o += 3;
+    if (f & 32) o += 2;
+    if (f & 64) { d.w = v.getInt16(o, true); o += 2; }
+    if (f & 128) o += 2;
+    if (f & 256) o += 5;
+    if (f & 512) { d.hr = v.getUint8(o); o += 1; }
+  } catch (e) { /* short packet: keep what we have */ }
+  return d;
+}
+class BleTrainer {
+  constructor() { this.kind = 'ble'; this.ok = false; this.state = ''; this.mode = ''; this.q = Promise.resolve(); this.wait = null; this.lastW = null; this.free = false; this.crank = null; this.feat = 0; this.ondata = () => {}; this.onstatus = () => {}; }
+  async connect() {
+    if (!navigator.bluetooth) { const e = new Error('nobt'); e.name = 'NoBluetooth'; throw e; }
+    this.dev = await navigator.bluetooth.requestDevice({ filters: [{ services: [U.ftms] }, { services: [U.cps] }, { namePrefix: 'KICKR' }], optionalServices: [U.ftms, U.cps] });
+    this.dev.addEventListener('gattserverdisconnected', () => this.lost());
+    await this.setup();
+  }
+  async setup() {
+    const g = await this.dev.gatt.connect();
+    let f = null;
+    try { f = await g.getPrimaryService(U.ftms); } catch (e) { f = null; }
+    if (f) {
+      this.mode = 'ftms';
+      this.cp = await f.getCharacteristic(U.fcp);
+      this.cp.addEventListener('characteristicvaluechanged', e => this.onCp(e.target.value));
+      await this.cp.startNotifications();
+      try { const v = await (await f.getCharacteristic(U.feat)).readValue(); this.feat = v.getUint32(4, true); } catch (e) { this.feat = 0; }
+      try { const v = await (await f.getCharacteristic(U.prange)).readValue(); this.pmin = v.getInt16(0, true); this.pmax = v.getInt16(2, true); } catch (e) { /* range unknown */ }
+      const d = await f.getCharacteristic(U.ibd);
+      d.addEventListener('characteristicvaluechanged', e => this.ondata(parseIbd(e.target.value)));
+      await d.startNotifications();
+      await this.cmd([0x00]);
+      await this.cmd([0x07]);
+    } else {
+      const c = await g.getPrimaryService(U.cps), m = await c.getCharacteristic(U.cpm);
+      m.addEventListener('characteristicvaluechanged', e => this.ondata(this.parseCpm(e.target.value)));
+      await m.startNotifications();
+      try { this.cp = await c.getCharacteristic(U.wahoo); await this.cp.startNotifications(); this.mode = 'wahoo'; await this.cmd([0x20, 0xee, 0xfc]); }
+      catch (e) { this.cp = null; this.mode = 'lees'; }
+    }
+    this.ok = true; this.state = 'ok'; this.onstatus('ok');
+  }
+  cmd(bytes) {
+    const run = async () => {
+      if (!this.cp) return 0;
+      const buf = new Uint8Array(bytes);
+      const ind = this.mode === 'ftms' ? new Promise(res => { this.wait = res; setTimeout(() => res(-1), 1500); }) : null;
+      try { await (this.cp.writeValueWithResponse ? this.cp.writeValueWithResponse(buf) : this.cp.writeValue(buf)); }
+      catch (e) { this.wait = null; return 0; }
+      if (!ind) return 1;
+      const r = await ind; this.wait = null; return r;
+    };
+    const p = this.q.then(run, run);
+    this.q = p.catch(() => 0);
+    return p;
+  }
+  onCp(v) { if (v.byteLength >= 3 && v.getUint8(0) === 0x80 && this.wait) { const w = this.wait; this.wait = null; w(v.getUint8(2)); } }
+  async setPower(w) {
+    w = Math.round(Math.min(this.pmax > 0 ? this.pmax : 2000, Math.max(this.pmin > 0 ? this.pmin : 0, w)));
+    this.lastW = w; this.free = false;
+    if (this.mode === 'ftms') {
+      let r = await this.cmd([0x05, ...u16(w)]);
+      if (r === 5 || r === 4) { await this.cmd([0x00]); await this.cmd([0x07]); r = await this.cmd([0x05, ...u16(w)]); }
+      return r;
+    }
+    if (this.mode === 'wahoo') return this.cmd([0x42, ...u16(w)]);
+    return 0;
+  }
+  async setFree() {
+    this.free = true;
+    if (this.mode === 'ftms') {
+      if (this.feat & (1 << 13)) return this.cmd([0x11, 0, 0, ...u16(100), 40, 51]);
+      if (this.feat & (1 << 2)) return this.cmd([0x04, 30]);
+      return this.cmd([0x05, ...u16(Math.round(S.set.ftp * 1.5))]);
+    }
+    if (this.mode === 'wahoo') return this.cmd([0x41, 3]);
+    return 0;
+  }
+  async lost() {
+    this.ok = false; this.state = 'weg'; this.onstatus('weg');
+    for (let i = 0; i < 6; i++) {
+      await sleep(1200 * (i + 1));
+      try { await this.setup(); if (this.free) await this.setFree(); else if (this.lastW != null) await this.setPower(this.lastW); return; } catch (e) { /* try again */ }
+    }
+    this.state = 'uit'; this.onstatus('uit');
+  }
+  parseCpm(v) {
+    const d = {};
+    try {
+      const f = v.getUint16(0, true); d.w = v.getInt16(2, true); let o = 4;
+      if (f & 1) o += 1;
+      if (f & 4) o += 2;
+      if (f & 16) o += 6;
+      if (f & 32) {
+        const n = v.getUint16(o, true), t = v.getUint16(o + 2, true), now = Date.now();
+        if (this.crank) {
+          const dn = (n - this.crank.n + 65536) % 65536, dt = (t - this.crank.t + 65536) % 65536;
+          if (dn > 0 && dt > 0) { d.cad = Math.round(dn * 60 * 1024 / dt); this.crank = { n, t, at: now }; }
+          else if (now - this.crank.at > 3000) d.cad = 0;
+        } else this.crank = { n, t, at: now };
+      }
+    } catch (e) { /* short packet */ }
+    return d;
+  }
+}
+class BleHr {
+  constructor() { this.ok = false; this.state = ''; this.ondata = () => {}; this.onstatus = () => {}; }
+  async connect() {
+    if (!navigator.bluetooth) { const e = new Error('nobt'); e.name = 'NoBluetooth'; throw e; }
+    this.dev = await navigator.bluetooth.requestDevice({ filters: [{ services: [U.hrs] }] });
+    this.dev.addEventListener('gattserverdisconnected', () => this.lost());
+    await this.setup();
+  }
+  async setup() {
+    const g = await this.dev.gatt.connect(), c = await (await g.getPrimaryService(U.hrs)).getCharacteristic(U.hrm);
+    c.addEventListener('characteristicvaluechanged', e => { const v = e.target.value; try { this.ondata((v.getUint8(0) & 1) ? v.getUint16(1, true) : v.getUint8(1)); } catch (x) { /* short packet */ } });
+    await c.startNotifications();
+    this.ok = true; this.state = 'ok'; this.onstatus('ok');
+  }
+  async lost() {
+    this.ok = false; this.state = 'weg'; this.onstatus('weg');
+    for (let i = 0; i < 6; i++) { await sleep(1500 * (i + 1)); try { await this.setup(); return; } catch (e) { /* try again */ } }
+    this.state = 'uit'; this.onstatus('uit');
+  }
+}
+class DemoTrainer {
+  constructor() { this.kind = 'demo'; this.ok = true; this.state = 'ok'; this.mode = 'demo'; this.tw = 0; this.free = false; this.w = 0; this.hr = 72; this.since = 0; this.ondata = () => {}; this.onstatus = () => {}; }
+  connect() { this.iv = setInterval(() => this.step(), 1000); return Promise.resolve(); }
+  stop() { clearInterval(this.iv); this.ok = false; }
+  setPower(w) { this.tw = w; this.free = false; return Promise.resolve(1); }
+  setFree() { this.free = true; this.since = Date.now(); return Promise.resolve(1); }
+  step() {
+    const r = S.ride, f = S.set.ftp, on = !!r && !r.paused;
+    let goal = 0, cad = 0;
+    if (on) {
+      if (this.free) { const s = (Date.now() - this.since) / 1000; goal = s < 20 ? f * (3.1 - s * .08) : f * .5; cad = s < 20 ? 116 : 88; }
+      else {
+        goal = this.tw; cad = 86 + Math.round(Math.random() * 8);
+        const cur = r.steps[r.idx];
+        if (cur && cur.test && this.tw > f * 1.33) { goal = this.tw * .5; cad = 46; }
+      }
+    }
+    this.w += (goal - this.w) * .5;
+    const w = Math.max(0, Math.round(this.w * (1 + (Math.random() - .5) * .06)));
+    this.hr += ((on ? Math.min(186, 64 + 108 * w / f) : 72) - this.hr) * .05;
+    this.ondata({ w, cad: on ? cad : 0, kmh: w > 0 ? Math.round(Math.cbrt(w / .25) * 36) / 10 : 0, hr: Math.round(this.hr) });
+  }
+}
+function onTrainerData(d) {
+  const now = Date.now();
+  if (d.w != null) { S.live.w = d.w; S.buf.push([now, d.w]); while (S.buf.length && now - S.buf[0][0] > 3200) S.buf.shift(); }
+  if (d.cad != null) S.live.cad = Math.round(d.cad);
+  if (d.kmh != null) S.live.kmh = d.kmh;
+  if (d.hr > 0 && !(S.hr && S.hr.ok)) { S.live.hr = d.hr; S.live.hrAt = now; }
+  S.live.at = now;
+}
+const fresh = () => Date.now() - S.live.at < 5000;
+const hrFresh = () => Date.now() - S.live.hrAt < 6000;
+const avg3 = () => fresh() && S.buf.length ? Math.round(S.buf.reduce((a, x) => a + x[1], 0) / S.buf.length) : null;
+
+const BT_HELP = 'Bluetooth werkt alleen in Chrome op Android, Windows of Mac, en alleen als je Wattbord via je eigen link opent. Binnen Claude, in de Claude-app of op een iPad kan het niet. De demo werkt overal.';
+async function connectTrainer() {
+  if (S.trainer && S.trainer.kind === 'ble' && S.trainer.ok) { toast('Je Kickr is al verbonden'); return true; }
+  if (FRAMED || !navigator.bluetooth) { sheetInfo('Bluetooth werkt hier niet', BT_HELP); return false; }
+  const t = new BleTrainer();
+  t.ondata = onTrainerData;
+  t.onstatus = s => { pillState(); if (s === 'weg') toast('Kickr kwijt, ik probeer opnieuw te verbinden'); if (s === 'uit') toast('De verbinding met je Kickr is verbroken'); };
+  t.state = 'weg'; const prev = S.trainer; S.trainer = t; pillState();
+  try {
+    await t.connect();
+    if (prev && prev.kind === 'demo') prev.stop();
+    toast(t.mode === 'lees' ? 'Verbonden, maar besturen lukt niet: alleen meelezen' : 'Kickr verbonden');
+    pillState(); return true;
+  } catch (e) {
+    S.trainer = prev && prev.ok ? prev : null; pillState();
+    if (e && e.name === 'NotFoundError') return false;
+    if (e && (e.name === 'SecurityError' || e.name === 'NoBluetooth' || e.name === 'NotAllowedError')) sheetInfo('Bluetooth werkt hier niet', BT_HELP);
+    else toast('Verbinden lukte niet. Trap even zodat de Kickr wakker is, en probeer opnieuw.');
+    return false;
+  }
+}
+async function connectHr() {
+  if (S.hr && S.hr.ok) { toast('Hartslag is al verbonden'); return; }
+  if (FRAMED || !navigator.bluetooth) { sheetInfo('Bluetooth werkt hier niet', BT_HELP); return; }
+  const h = new BleHr();
+  h.ondata = v => { S.live.hr = v; S.live.hrAt = Date.now(); };
+  h.onstatus = () => pillState();
+  try { await h.connect(); S.hr = h; toast('Hartslag verbonden'); }
+  catch (e) { if (e && e.name !== 'NotFoundError') toast('Hartslag verbinden lukte niet. Staat uitzenden aan op je horloge?'); }
+  pillState();
+}
+function pillState() {
+  const t = S.trainer, h = S.hr, pt = $('#p-tr'), ph = $('#p-hr');
+  pt.className = 'pill' + (t && t.ok ? ' ok' : t && t.state === 'weg' ? ' busy' : '');
+  pt.querySelector('.lab').textContent = t && t.kind === 'demo' ? 'Demo' : 'Kickr';
+  ph.className = 'pill' + (h && h.ok ? ' ok' : h && h.state === 'weg' ? ' busy' : '');
+}
+
+/* ---------- sound, voice, screen ---------- */
+let AC = null, NL = null, WL = null;
+function audio() { try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); if (AC.state === 'suspended') AC.resume(); } catch (e) { AC = null; } }
+function beep(f, len) {
+  if (!S.set.sound || !AC) return;
+  try {
+    const o = AC.createOscillator(), g = AC.createGain(), t = AC.currentTime;
+    o.type = 'sine'; o.frequency.value = f;
+    g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.4, t + .01); g.gain.exponentialRampToValueAtTime(.0001, t + len);
+    o.connect(g); g.connect(AC.destination); o.start(t); o.stop(t + len + .02);
+  } catch (e) { /* audio refused */ }
+}
+function say(text) {
+  if (!S.set.voice || !('speechSynthesis' in window)) return;
+  try {
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'nl-NL'; u.rate = 1.03;
+    if (!NL) NL = speechSynthesis.getVoices().find(v => /^nl/i.test(v.lang)) || null;
+    if (NL) u.voice = NL;
+    speechSynthesis.cancel(); speechSynthesis.speak(u);
+  } catch (e) { /* speech refused */ }
+}
+async function wake(on) {
+  try {
+    if (on && 'wakeLock' in navigator) WL = await navigator.wakeLock.request('screen');
+    else if (!on && WL) { await WL.release(); WL = null; }
+  } catch (e) { WL = null; }
+}
+function full(on) {
+  try {
+    if (on && !document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
+    else if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  } catch (e) { /* fullscreen refused */ }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.ride) wake(true); });
+
+/* ---------- ride ---------- */
+let TICK = null;
+const R = {};
+function startDemo() {
+  closeSheet();
+  if (S.trainer && S.trainer.kind === 'ble') S.real = S.trainer;
+  const d = new DemoTrainer(); d.ondata = onTrainerData; d.connect();
+  S.trainer = d; pillState(); startRide(current(), true);
+}
+function onStart() {
+  if (S.trainer && S.trainer.ok) return startRide(current(), S.trainer.kind === 'demo');
+  sheet(`<h3>Kickr nog niet verbonden</h3><p>Verbind eerst je Kickr, of probeer de rit als demo.</p><button class="btn go" data-act="conn-start">Verbind Kickr</button><button class="btn ghost" data-act="demo">Rij als demo</button><button class="btn ghost" data-act="close">Annuleer</button>`);
+}
+function startRide(w, demo) {
+  closeSheet();
+  const steps = w.steps.map(s => Object.assign({}, s));
+  let t = 0; steps.forEach(s => { s.t0 = t; t += s.d; });
+  S.ride = { w, steps, total: t, t: 0, idx: -1, paused: false, bias: 1, samples: [], last: performance.now(), sentW: null, sentAt: 0, freeOn: false, low: 0, lastSec: -1, beeped: '', said: -1, date: new Date(), demo: !!demo };
+  audio(); wake(true); full(true);
+  $('#home').hidden = true; $('#top').hidden = true; $('#framed').hidden = true; $('#done').hidden = true; $('#ride').hidden = false;
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  buildRide(); tick();
+  TICK = setInterval(tick, 250);
+}
+function buildRide() {
+  const r = S.ride;
+  $('#ride').innerHTML = `
+  <div class="r-top"><div class="r-step"><span class="r-idx"></span><span class="r-name"></span><span class="r-cad"></span></div><div class="r-total num"><b class="r-el">0:00</b> <span>/ ${r.w.type === 'test' ? 'ramp' : mmss(r.total)}</span></div></div>
+  <div class="r-clock num">0:00</div>
+  <div class="r-watts"><div class="wbox tgt"><div class="lbl">Doel</div><div class="v num">0</div><div class="u">watt<span class="bias"></span></div></div><div class="wbox now"><div class="lbl">Jij</div><div class="v num">--</div><div class="u">watt, 3 s gemiddeld</div></div></div>
+  <div class="r-small num"><span class="m-cad"><b>--</b><small>rpm</small></span><span class="m-hr"><b>--</b><small>bpm</small></span><span class="m-kmh"><b>--</b><small>km/h</small></span></div>
+  <div class="r-fig">${profileSVG(r.steps, true)}</div>
+  <div class="r-next"></div>
+  <div class="r-ctrl"><button data-act="minus" aria-label="Lichter">−5%</button><button class="pz" data-act="pause">Pauze</button><button data-act="plus" aria-label="Zwaarder">+5%</button><button data-act="skip">Volgende</button><button data-act="stop">Stop</button></div>`;
+  for (const c of ['r-idx', 'r-name', 'r-cad', 'r-el', 'r-clock', 'r-next']) R[c] = $('#ride .' + c);
+  R.tgt = $('#ride .tgt .v'); R.now = $('#ride .now .v'); R.nowBox = $('#ride .now'); R.bias = $('#ride .bias');
+  R.cad = $('#ride .m-cad b'); R.hr = $('#ride .m-hr b'); R.kmh = $('#ride .m-kmh b');
+  R.marker = $('#ride .marker'); R.cover = $('#ride .cover'); R.skip = $('#ride [data-act="skip"]'); R.pause = $('#ride [data-act="pause"]');
+}
+function stepAt(t) {
+  const r = S.ride; let i = Math.max(0, r.idx);
+  while (i > 0 && t < r.steps[i].t0) i--;
+  while (i < r.steps.length - 1 && t >= r.steps[i].t0 + r.steps[i].d) i++;
+  return i;
+}
+function targetW(s, frac) {
+  if (s.abs) return s.abs;
+  const p = s.p2 != null ? s.p + (s.p2 - s.p) * Math.min(1, Math.max(0, frac)) : s.p;
+  const w = p * S.set.ftp * (p >= .6 ? S.ride.bias : 1);
+  return s.p2 != null ? Math.round(w / 5) * 5 : Math.round(w);
+}
+function send(w) {
+  const r = S.ride, now = Date.now();
+  if (w === r.sentW || now - r.sentAt < 1000) return;
+  r.sentW = w; r.sentAt = now;
+  if (S.trainer && S.trainer.setPower) S.trainer.setPower(w).catch(() => {});
+}
+function tick() {
+  const r = S.ride; if (!r) return;
+  const now = performance.now(), dt = Math.max(0, (now - r.last) / 1000); r.last = now;
+  if (!r.paused) r.t += dt;
+  if (r.t >= r.total) { finish(); return; }
+  const i = stepAt(r.t);
+  if (i !== r.idx) { r.idx = i; enterStep(i); }
+  const s = r.steps[i], into = r.t - s.t0, left = s.d - into;
+  if (!r.paused) {
+    const sec = Math.ceil(left - .05);
+    if (sec >= 1 && sec <= 3 && r.beeped !== i + ':' + sec) { r.beeped = i + ':' + sec; beep(sec === 1 ? 880 : 660, .12); }
+    if (left <= 10 && r.said !== i && s.d > 25) { r.said = i; sayNext(i + 1); }
+    if (s.mode === 'vrij') { if (!r.freeOn) { r.freeOn = true; r.sentW = null; if (S.trainer && S.trainer.setFree) S.trainer.setFree().catch(() => {}); } }
+    else { r.freeOn = false; send(targetW(s, into / s.d)); }
+    const whole = Math.floor(r.t);
+    if (whole !== r.lastSec) {
+      r.lastSec = whole;
+      r.samples.push([whole, fresh() ? S.live.w : null, s.mode === 'vrij' ? null : targetW(s, into / s.d), fresh() ? S.live.cad : null, hrFresh() ? S.live.hr : null]);
+      if (s.test) testCheck(s);
+    }
+  }
+  paint(s, i, into, left);
+}
+function enterStep(i) {
+  const r = S.ride, s = r.steps[i];
+  r.sentW = null; r.freeOn = false; r.low = 0;
+  R['r-name'].textContent = s.txt;
+  R['r-cad'].textContent = cadTxt(s.cad);
+  R.skip.textContent = s.test ? 'Stop test' : 'Volgende';
+  if (i > 0) { beep(520, .35); try { navigator.vibrate && navigator.vibrate(180); } catch (e) { /* no vibration */ } }
+  if (s.d >= 45 || s.mode === 'vrij' || s.test) say(speech(s));
+  const n = r.steps[i + 1];
+  R['r-next'].innerHTML = !n ? 'Daarna: <b>klaar</b>' : n.test && s.test ? 'Volgende minuut: <b>20 W erbij</b>' : `Volgende: <b>${esc(n.txt)}</b> · ${durTxt(n.d)} · ${n.mode === 'vrij' ? 'alles eruit' : (n.abs || targetW(n, 0)) + ' W'}`;
+}
+function speech(s) {
+  if (s.mode === 'vrij') return 'Sprint! Alles eruit.';
+  const w = targetW(s, 0);
+  if (s.test) return w + ' watt.';
+  const dur = s.d % 60 ? s.d + ' seconden' : s.d === 60 ? '1 minuut' : s.d / 60 + ' minuten';
+  const name = s.txt.replace(/:.*/, '').replace('!', '');
+  return s.p2 != null ? `${name}. ${dur}, van ${w} naar ${targetW(s, 1)} watt.` : `${name}. ${dur} op ${w} watt.`;
+}
+function sayNext(j) {
+  const r = S.ride;
+  if (j >= r.steps.length) return say('Bijna klaar.');
+  const s = r.steps[j];
+  if (s.test) return;
+  say('Zo meteen: ' + (s.mode === 'vrij' ? 'sprint. Schakel alvast zwaarder.' : `${s.txt.replace(/:.*/, '').replace('!', '')}, ${targetW(s, 0)} watt.`));
+}
+function paint(s, i, into, left) {
+  const r = S.ride;
+  R['r-idx'].textContent = r.paused ? 'Pauze' : s.test ? 'FTP-test' : `Blok ${i + 1} van ${r.steps.length}`;
+  R['r-clock'].textContent = mmss(left);
+  R['r-el'].textContent = mmss(r.t);
+  const tw = s.mode === 'vrij' ? null : targetW(s, into / s.d);
+  R.tgt.textContent = tw == null ? 'Alles' : tw;
+  R.tgt.style.color = zc(s);
+  R.bias.textContent = r.bias !== 1 && !s.test ? ` ${r.bias > 1 ? '+' : '−'}${Math.round(Math.abs(r.bias - 1) * 100)}%` : '';
+  const w3 = avg3();
+  R.now.textContent = w3 == null ? '--' : w3;
+  let q = '';
+  if (w3 != null && tw) { const dev = (w3 - tw) / tw; q = Math.abs(dev) <= .06 ? 'good' : dev < 0 ? 'low' : 'high'; }
+  R.nowBox.dataset.st = q;
+  R.cad.textContent = fresh() && S.live.cad != null ? S.live.cad : '--';
+  R.hr.textContent = hrFresh() ? S.live.hr : '--';
+  R.kmh.textContent = fresh() && S.live.kmh != null ? S.live.kmh.toFixed(1) : '--';
+  R.cover.setAttribute('width', r.t.toFixed(1));
+  R.marker.setAttribute('x', Math.max(0, r.t - r.total * .0025).toFixed(1));
+}
+function testCheck(s) {
+  const r = S.ride;
+  if (!fresh()) return;
+  const weak = (S.live.cad != null && S.live.cad < 55) || (S.live.w != null && S.live.w < s.abs * .6);
+  r.low = weak ? r.low + 1 : 0;
+  if (r.low >= 8) endTest();
+}
+function endTest() {
+  const r = S.ride, k = r.steps.findIndex((s, j) => j > r.idx && s.cool);
+  if (k < 0) return;
+  r.t = r.steps[k].t0 + .01; r.last = performance.now();
+  say('Test klaar. Goed gedaan. Rustig uitrijden.'); toast('Test gestopt. Rustig uitrijden.');
+}
+function togglePause() {
+  const r = S.ride; if (!r) return;
+  r.paused = !r.paused; r.sentW = null; r.freeOn = false;
+  document.body.classList.toggle('paused', r.paused);
+  R.pause.textContent = r.paused ? 'Verder' : 'Pauze';
+  if (r.paused) { if (S.trainer && S.trainer.setPower) S.trainer.setPower(Math.round(S.set.ftp * .4)).catch(() => {}); say('Pauze.'); }
+  else { r.last = performance.now(); say('We gaan verder.'); }
+}
+function bias(d) {
+  const r = S.ride; if (!r) return;
+  r.bias = Math.round(Math.min(1.3, Math.max(.7, r.bias + d)) * 100) / 100; r.sentW = null;
+  toast(r.bias === 1 ? 'Weer op 100%' : `Stevige blokken op ${Math.round(r.bias * 100)}%`);
+}
+function skip() {
+  const r = S.ride; if (!r) return;
+  const s = r.steps[Math.max(0, r.idx)];
+  if (s.test) return endTest();
+  r.t = Math.min(r.total, s.t0 + s.d + .01); r.last = performance.now();
+}
+function stats(sm) {
+  const ws = sm.map(x => x[1]).filter(x => x != null), sec = sm.length;
+  const mean = a => a.length ? a.reduce((p, c) => p + c, 0) / a.length : 0;
+  const avg = mean(ws); let np = avg, best60 = 0;
+  if (ws.length >= 30) { let sum = 0, acc = 0, n = 0; for (let i = 0; i < ws.length; i++) { sum += ws[i]; if (i >= 30) sum -= ws[i - 30]; if (i >= 29) { acc += (sum / 30) ** 4; n++; } } np = (acc / n) ** .25; }
+  if (ws.length >= 60) { let sum = 0; for (let i = 0; i < ws.length; i++) { sum += ws[i]; if (i >= 60) sum -= ws[i - 60]; if (i >= 59) best60 = Math.max(best60, sum / 60); } }
+  const IF = np / S.set.ftp;
+  return { sec, avg, np, kj: ws.reduce((p, c) => p + c, 0) / 1000, hr: mean(sm.map(x => x[4]).filter(Boolean)), cad: mean(sm.map(x => x[3]).filter(x => x > 0)), tss: sec / 3600 * IF * IF * 100, IF, best60 };
+}
+function finish() {
+  const r = S.ride; if (!r) return;
+  clearInterval(TICK); TICK = null; S.ride = null;
+  document.body.classList.remove('paused'); wake(false); full(false);
+  if (S.trainer && S.trainer.kind === 'ble' && S.trainer.ok) S.trainer.setPower(Math.round(S.set.ftp * .4)).catch(() => {});
+  if (S.trainer && S.trainer.kind === 'demo') { S.trainer.stop(); S.trainer = S.real && S.real.ok ? S.real : null; S.real = null; }
+  const x = stats(r.samples);
+  const e = { d: dateTxt(r.date), n: r.w.naam, sec: x.sec, avg: Math.round(x.avg), np: Math.round(x.np), kj: Math.round(x.kj), hr: x.hr ? Math.round(x.hr) : null, cad: x.cad ? Math.round(x.cad) : null, tss: Math.round(x.tss), ftp: S.set.ftp, ftp2: r.w.type === 'test' && x.best60 > 0 ? Math.round(x.best60 * .75) : null, best60: Math.round(x.best60), IF: x.IF, demo: r.demo };
+  if (!r.demo && x.sec >= 60) { S.hist.unshift(e); S.hist = S.hist.slice(0, 50); store.set('hist', S.hist); }
+  S.lastEntry = e;
+  beep(660, .15); setTimeout(() => beep(880, .3), 200); say('Klaar. Goed gedaan.');
+  $('#ride').hidden = true; $('#ride').innerHTML = '';
+  const d = $('#done'); d.hidden = false;
+  const items = [['Tijd', mmss(e.sec)], ['Gemiddeld', e.avg + ' W'], ['NP', e.np + ' W'], ['Werk', e.kj + ' kJ'], ['Hartslag', e.hr ? e.hr + ' bpm' : '--'], ['Cadans', e.cad ? e.cad + ' rpm' : '--'], ['TSS, schatting', e.tss], ['IF', (e.IF || 0).toFixed(2)]];
+  d.innerHTML = `<div class="wrap"><p class="kicker">${e.demo ? 'Demo-rit, niet bewaard' : esc(e.d)}</p><h1>Klaar: ${esc(e.n)}</h1>
+    <div class="stats">${items.map(([k, v]) => `<div class="stat"><b>${v}</b><small>${k}</small></div>`).join('')}</div>
+    ${e.ftp2 ? `<div class="testres"><h3>Geschatte FTP: ${e.ftp2} W</h3><p>Je beste minuut was ${e.best60} W. Driekwart daarvan is je nieuwe FTP-schatting. Nu staat er ${e.ftp} W.</p><button class="btn go" data-act="saveftp" data-v="${e.ftp2}">Gebruik ${e.ftp2} W als FTP</button></div>` : ''}
+    <div class="btns"><button class="btn ghost" data-act="copy">Kopieer voor Claude</button><button class="btn go" data-act="home">Terug</button></div></div>`;
+}
+const copyText = e => `Rit op de Kickr (${e.d}): ${e.n}. ${Math.round(e.sec / 60)} min, gem. ${e.avg} W, NP ${e.np} W, ${e.kj} kJ${e.hr ? ', gem. hartslag ' + e.hr : ''}${e.cad ? ', gem. cadans ' + e.cad : ''}, TSS ${e.tss} bij FTP ${e.ftp} W${e.ftp2 ? '. Ramptest: beste minuut ' + e.best60 + ' W, geschatte FTP ' + e.ftp2 + ' W' : ''}.`;
+async function copy(text) {
+  try { await navigator.clipboard.writeText(text); toast('Gekopieerd'); }
+  catch (e) { sheet(`<h3>Kopieer de tekst</h3><textarea readonly rows="5">${esc(text)}</textarea><button class="btn ghost" data-act="close">Sluiten</button>`); }
+}
+
+/* ---------- sheet, toast, settings ---------- */
+function sheet(html) { const s = $('#sheet'); s.innerHTML = `<div class="box" role="dialog" aria-modal="true">${html}</div>`; s.hidden = false; const f = s.querySelector('input,textarea,button'); if (f) f.focus(); }
+function closeSheet() { const s = $('#sheet'); s.hidden = true; s.innerHTML = ''; }
+function sheetInfo(title, text) { sheet(`<h3>${esc(title)}</h3><p>${esc(text)}</p><button class="btn ghost" data-act="close">Oké</button>`); }
+let toastT = null;
+function toast(t) { const el = $('#toast'); el.textContent = t; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; }, 2800); }
+function openSettings() {
+  sheet(`<h3>Instellingen</h3>
+    <div class="field"><label for="s-ftp">FTP in watt</label><input id="s-ftp" type="number" inputmode="numeric" min="80" max="500" value="${S.set.ftp}"></div>
+    <label class="toggle"><span>Piepjes bij elke wissel</span><input id="s-sound" type="checkbox"${S.set.sound ? ' checked' : ''}></label>
+    <label class="toggle"><span>Stem die het volgende blok noemt</span><input id="s-voice" type="checkbox"${S.set.voice ? ' checked' : ''}></label>
+    <button class="btn go" data-act="savesettings">Opslaan</button><button class="btn ghost" data-act="close">Annuleer</button>`);
+}
+function setFtp(v) {
+  v = Math.round(+v);
+  if (!(v >= 80 && v <= 500)) { toast('Vul een FTP tussen 80 en 500 W in'); return false; }
+  S.set.ftp = v; S.set.ftpSet = true; saveSet(); return true;
+}
+
+/* ---------- links from Claude ---------- */
+const hashStr = s => { let h = 7; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return 'c' + (h >>> 0).toString(36); };
+function importHash() {
+  const h = location.hash;
+  if (!h.startsWith('#w=')) return;
+  try {
+    let b = h.slice(3).replace(/-/g, '+').replace(/_/g, '/');
+    b += '='.repeat((4 - b.length % 4) % 4);
+    const bytes = Uint8Array.from(atob(b), c => c.charCodeAt(0));
+    const o = JSON.parse(new TextDecoder().decode(bytes)), w = fromLink(o);
+    const T = w.steps.reduce((a, s) => a + s.d, 0), id = hashStr(JSON.stringify(o));
+    S.custom = [{ id, o, T }].concat(S.custom.filter(c => c.id !== id)).slice(0, 30);
+    store.set('custom', S.custom);
+    S.pick.custom = id; savePick();
+    toast('Workout van Claude geladen: ' + w.naam);
+  } catch (e) { toast('Deze link kon ik niet lezen'); }
+  try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* keep the hash */ }
+}
+
+/* ---------- events ---------- */
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-act]'); if (!b || b.disabled) return;
+  const a = b.dataset.act;
+  if (b.closest('#ride')) b.blur();
+  switch (a) {
+    case 'type': S.pick.type = b.dataset.id; S.pick.custom = null; savePick(); renderHome(); break;
+    case 'min': S.pick.min = +b.dataset.m; savePick(); renderHome(); break;
+    case 'scale': S.pick.scale = Math.min(115, Math.max(80, S.pick.scale + +b.dataset.d)); savePick(); renderHome(); break;
+    case 'pickc': S.pick.custom = b.dataset.id; savePick(); renderHome(); window.scrollTo({ top: 0, behavior: 'smooth' }); break;
+    case 'delc': S.custom = S.custom.filter(c => c.id !== b.dataset.id); if (S.pick.custom === b.dataset.id) S.pick.custom = null; store.set('custom', S.custom); savePick(); renderHome(); break;
+    case 'conn-trainer': connectTrainer(); break;
+    case 'conn-hr': connectHr(); break;
+    case 'settings': openSettings(); break;
+    case 'savesettings': if (setFtp($('#s-ftp').value)) { S.set.sound = $('#s-sound').checked; S.set.voice = $('#s-voice').checked; saveSet(); closeSheet(); renderHome(); toast('Opgeslagen'); } break;
+    case 'ftp1': if (setFtp($('#ftp1').value)) { renderHome(); toast('FTP opgeslagen'); } break;
+    case 'start': onStart(); break;
+    case 'conn-start': closeSheet(); connectTrainer().then(ok => { if (ok) startRide(current(), false); }); break;
+    case 'demo': startDemo(); break;
+    case 'close': closeSheet(); break;
+    case 'pause': togglePause(); break;
+    case 'plus': bias(.05); break;
+    case 'minus': bias(-.05); break;
+    case 'skip': skip(); break;
+    case 'stop': sheet(`<h3>Rit stoppen?</h3><p>Wat je tot nu toe reed, wordt bewaard.</p><button class="btn go" data-act="stopnow">Stoppen</button><button class="btn ghost" data-act="close">Doorrijden</button>`); break;
+    case 'stopnow': closeSheet(); finish(); break;
+    case 'saveftp': if (setFtp(b.dataset.v)) { b.disabled = true; b.textContent = 'FTP is nu ' + S.set.ftp + ' W'; } break;
+    case 'copy': if (S.lastEntry) copy(copyText(S.lastEntry)); break;
+    case 'copyh': { const h = S.hist[+b.dataset.i]; if (h) copy(copyText(h)); break; }
+    case 'home': $('#done').hidden = true; $('#done').innerHTML = ''; $('#top').hidden = false; $('#framed').hidden = !FRAMED; $('#home').hidden = false; renderHome(); pillState(); window.scrollTo(0, 0); break;
+  }
+});
+$('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') closeSheet(); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !$('#sheet').hidden) return closeSheet();
+  if (!S.ride || !$('#sheet').hidden || (e.target.closest && e.target.closest('input,textarea'))) return;
+  const k = e.key;
+  if (k === ' ' || k === '.' || k === 'b' || k === 'B') { e.preventDefault(); togglePause(); }
+  else if (k === 'ArrowRight' || k === 'PageDown' || k === 'ArrowUp') { e.preventDefault(); bias(.05); }
+  else if (k === 'ArrowLeft' || k === 'PageUp' || k === 'ArrowDown') { e.preventDefault(); bias(-.05); }
+  else if (k === 'n' || k === 'N') skip();
+});
+window.addEventListener('hashchange', () => { importHash(); if (!S.ride) renderHome(); });
+
+/* ---------- start ---------- */
+importHash();
+$('#framed').hidden = !FRAMED;
+renderHome(); pillState();
+if ('speechSynthesis' in window) { try { speechSynthesis.onvoiceschanged = () => { NL = null; }; } catch (e) { /* no voices event */ } }
+if ('serviceWorker' in navigator && location.protocol === 'https:' && !FRAMED) navigator.serviceWorker.register('sw.js').catch(() => {});
+window.__wb = { build, rampTest, fromLink, parseIbd, BleTrainer, stats, summary, S };
+}
+</script>
+</body>
+</html>
