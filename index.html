@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Wattbord</title>
-<meta name="claude:search" content="Wattbord is een schermvullende fietsapp voor een slimme trainer: je kiest een workout op soort en tijd, verbindt de trainer via Bluetooth en de app zet per blok het wattage (ERG). Tijdens het rijden toont een donker scorebord een grote aftelklok, doelwatt, je eigen watt, cadans en hartslag, met een gekleurde profielgrafiek van de hele rit. Er is een demo zonder trainer. Ook wel indoor cycling app, ERG-trainer of intervaltimer.">
+<meta name="claude:search" content="Wattbord is een schermvullende fietsapp voor een slimme trainer: je kiest een workout op soort en tijd, verbindt de trainer via Bluetooth en de app zet per blok het wattage (ERG). Tijdens het rijden toont een donker scorebord een grote aftelklok, doelwatt, je eigen watt, cadans en hartslag, met een gekleurde profielgrafiek van de hele rit. Je kunt ook zelf een vaste zwaarte kiezen voor tijdens een WOD. Er is een demo zonder trainer. Ook wel indoor cycling app, ERG-trainer of intervaltimer.">
 <meta name="theme-color" content="#101317">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
@@ -71,6 +71,7 @@ h2{font:600 15px/1.2 Barlow,sans-serif;color:var(--mut);margin:24px 0 10px}
 .type small{color:var(--mut);font-size:14px;line-height:1.35}
 .type .tag{font-size:12.5px;font-weight:600;color:var(--mut);margin-top:4px}
 .type.on{border-color:var(--c);background:var(--card2)}
+.type.wide{grid-column:1/-1;min-height:0}
 .chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .chip{min-width:58px;min-height:46px;padding:0 12px;border-radius:12px;border:1px solid var(--line);background:var(--card);font:700 20px/1 "Barlow Condensed",sans-serif}
 .chip.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
@@ -114,6 +115,11 @@ details{margin-top:10px}summary{cursor:pointer;min-height:44px;display:flex;alig
 .row .main{flex:1;min-width:0;text-align:left;background:none;border:0;padding:6px 0;min-height:44px}
 .row b{display:block;font-weight:600}.row small{color:var(--mut);font-size:14px}
 .help ul{margin:0;padding-left:20px;color:var(--mut);display:grid;gap:8px;font-size:15px}
+.seg{display:flex;gap:6px;background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:4px;margin-top:16px}
+.seg button{flex:1;min-height:46px;border:0;border-radius:10px;background:none;font-weight:700;font-size:16px;color:var(--mut)}
+.seg button.on{background:var(--card2);color:var(--ink)}
+.scale.big{justify-content:center;margin:18px 0 6px}.scale.big output{font-size:52px;min-width:150px}
+.scale.big .iconbtn{width:62px;height:62px;font-size:32px}
 </style>
 
 <style>
@@ -141,7 +147,12 @@ details{margin-top:10px}summary{cursor:pointer;min-height:44px;display:flex;alig
 .r-ctrl{grid-area:ctrl;display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
 .r-ctrl button{min-height:clamp(52px,7.5vmin,76px);min-width:clamp(58px,8.5vmin,96px);border-radius:14px;border:1px solid #2a3139;background:#171c22;font-weight:700;font-size:clamp(16px,2.4vmin,25px);padding:0 14px}
 .r-ctrl .pz{background:var(--ink);color:#0b0d10;border-color:var(--ink)}
+.r-ctrl .sym{font-size:clamp(28px,4.4vmin,44px);line-height:1}
 .paused .r-clock{opacity:.3}
+.r-clock.idle{opacity:.35}
+.bouts{position:absolute;inset:0;overflow:auto;display:flex;flex-wrap:wrap;align-content:flex-start;gap:8px}
+.btot{width:100%;font-size:clamp(18px,2.8vmin,30px)}
+.bout{background:#14181d;border:1px solid #20262d;border-radius:12px;padding:8px 12px;font-size:clamp(15px,2.2vmin,22px);color:var(--mut)}.bout b{color:var(--ink);margin-right:8px}
 @media (orientation:portrait){.r-ctrl{flex-wrap:nowrap;gap:6px}.r-ctrl button{flex:1 1 0;min-width:0;padding:0 4px;font-size:clamp(15px,2.2vmin,22px)}}
 </style>
 <div id="ride" class="ride" hidden></div>
@@ -215,9 +226,10 @@ const TYPES = [
   { id: 'sprint', naam: 'Sprints', zw: 'zwaar', c: 'zv', kort: 'Sprints van 20 s, alles eruit.' },
   { id: 'test', naam: 'FTP-test', zw: 'zwaar', c: 'z6', kort: 'Ramptest: elke minuut 20 W zwaarder.' }
 ];
+TYPES.unshift({ id: 'vrij', naam: 'Zelf instellen', zw: 'vrij', c: 'z2', kort: 'Vaste zwaarte, jij stapt op wanneer je wilt. Voor tijdens een WOD.' });
 const TYPE = Object.fromEntries(TYPES.map(t => [t.id, t]));
 const MINS = [20, 30, 45, 60, 75, 90];
-const LOAD = { licht: 'Licht: past prima rond je runs', middel: 'Middelzwaar: liever niet de dag voor een harde run', zwaar: 'Zwaar: telt als harde dag' };
+const LOAD = { vrij: 'Jij bepaalt de zwaarte, Wattbord houdt de Kickr op die stand', licht: 'Licht: past prima rond je runs', middel: 'Middelzwaar: liever niet de dag voor een harde run', zwaar: 'Zwaar: telt als harde dag' };
 
 const st = (d, p, txt, o) => Object.assign({ d: Math.round(d), p, p2: null, txt, cad: '85-95', mode: 'erg' }, o || {});
 function pickReps(M, works, restOf, minN, maxN) {
@@ -367,23 +379,23 @@ function blocksHTML(w) {
   }
   return out.join('');
 }
+const vrijCfg = () => { const v = Object.assign({ mode: 'helling', grade: 2, watt: null }, S.pick.vrij || {}); if (!v.watt) v.watt = Math.round(S.set.ftp * .75 / 10) * 10; return v; };
+const gradeTxt = g => String(Math.round(g * 10) / 10).replace('.', ',') + '%';
+const standTxt = v => v.mode === 'helling' ? 'Helling ' + gradeTxt(v.grade) : v.watt + ' W vast';
 function renderHome() {
-  const w = current(), sm = summary(w), test = w.type === 'test', custom = w.type === 'custom';
-  const first = !S.set.ftpSet;
-  $('#home').innerHTML = `
-  <section class="pick">
-    ${first ? `<div class="firstrun"><b>Eerst je FTP</b><span class="note" style="margin:0">Alle wattages rekent de app uit je FTP.</span><div class="field"><label for="ftp1">FTP in watt</label><input id="ftp1" type="number" inputmode="numeric" min="80" max="500" value="${S.set.ftp}"></div><button class="btn ghost" data-act="ftp1">Opslaan</button></div>` : ''}
-    <h1>Wat rijd je vandaag?</h1>
-    <div class="types" role="radiogroup" aria-label="Soort workout">${TYPES.map(x => { const on = !custom && S.pick.type === x.id; return `<button class="type${on ? ' on' : ''}" style="--c:var(--${x.c})" data-act="type" data-id="${x.id}" role="radio" aria-checked="${on}"><b><i></i>${x.naam}</b><small>${x.kort}</small><span class="tag">${x.zw[0].toUpperCase() + x.zw.slice(1)}</span></button>`; }).join('')}</div>
-    <h2>Hoe lang?</h2>
-    <div class="chips">${MINS.map(m => `<button class="chip${S.pick.min === m ? ' on' : ''}" data-act="min" data-m="${m}"${test || custom ? ' disabled' : ''}>${m}</button>`).join('')}<span class="unit">min</span></div>
-    ${test ? '<p class="note">Een ramptest duurt tot je stopt.</p>' : custom ? '<p class="note">Een workout van Claude heeft zijn eigen lengte.</p>' : ''}
-    <h2>Intensiteit</h2>
-    <div class="scale"><button class="iconbtn" data-act="scale" data-d="-5" aria-label="Lichter">−</button><output class="num">${S.pick.scale}%</output><button class="iconbtn" data-act="scale" data-d="5" aria-label="Zwaarder">+</button></div>
-    <p class="note">Geldt voor de stevige blokken. Inrijden en rust blijven gelijk.</p>
-    <div class="ftp"><span>FTP <b class="num">${S.set.ftp} W</b></span><button class="link" data-act="settings">Aanpassen</button></div>
-  </section>
-  <section class="preview" aria-live="polite">
+  const vrij = S.pick.type === 'vrij' && !S.pick.custom;
+  const w = vrij ? null : current(), sm = vrij ? null : summary(w), test = !vrij && w.type === 'test', custom = !vrij && w.type === 'custom';
+  const first = !S.set.ftpSet, v = vrijCfg();
+  const preview = vrij ? `
+    <div class="pv-kick">Zelf instellen</div>
+    <div class="pv-name">${standTxt(v)}</div>
+    <div class="pv-meta">Loopt door tot je stopt. Je stapt op wanneer je wilt, en de Kickr blijft op deze stand.</div>
+    <span class="load">${LOAD.vrij}</span>
+    <div class="seg" role="radiogroup" aria-label="Soort stand"><button class="${v.mode === 'helling' ? 'on' : ''}" data-act="vmode" data-m="helling" role="radio" aria-checked="${v.mode === 'helling'}">Helling</button><button class="${v.mode === 'watt' ? 'on' : ''}" data-act="vmode" data-m="watt" role="radio" aria-checked="${v.mode === 'watt'}">Vast wattage</button></div>
+    <div class="scale big"><button class="iconbtn" data-act="vset" data-d="-1" aria-label="Lichter">−</button><output class="num">${v.mode === 'helling' ? gradeTxt(v.grade) : v.watt + ' W'}</output><button class="iconbtn" data-act="vset" data-d="1" aria-label="Zwaarder">+</button></div>
+    <p class="note">${v.mode === 'helling' ? 'Voelt als een klim: met schakelen bepaal je zelf hoe hard je gaat. Het fijnst voor een WOD, ook voor calorieën zo snel mogelijk.' : 'De Kickr houdt dit wattage vast, hoe snel je ook trapt. Wegrijden vanuit stilstand voelt daardoor zwaar.'}</p>
+    <p class="note">Tijdens het rijden telt Wattbord per keer dat je opstapt de tijd en de calorieën.</p>
+    <div class="startbar"><button class="btn go" data-act="start">Start</button><button class="btn ghost" data-act="demo">Demo</button></div>` : `
     <div class="pv-kick">${custom ? 'Van Claude' : 'Je workout'}</div>
     <div class="pv-name">${esc(w.naam)}</div>
     <div class="pv-meta">${test ? esc(w.note) : `${durTxt(sm.T)} · gemiddeld ${sm.avg} W · TSS ${sm.tss}`}</div>
@@ -391,22 +403,38 @@ function renderHome() {
     <div class="fig">${profileSVG(w.steps, false)}</div>
     <div class="axis"><span>0:00</span><span>Stippellijn: je FTP</span><span>${test ? '' : mmss(sm.T)}</span></div>
     <details><summary>Alle blokken</summary><ol class="blocks">${blocksHTML(w)}</ol></details>
-    <div class="startbar"><button class="btn go" data-act="start">Start</button><button class="btn ghost" data-act="demo">Demo</button></div>
+    <div class="startbar"><button class="btn go" data-act="start">Start</button><button class="btn ghost" data-act="demo">Demo</button></div>`;
+  $('#home').innerHTML = `
+  <section class="pick">
+    ${first ? `<div class="firstrun"><b>Eerst je FTP</b><span class="note" style="margin:0">Alle wattages rekent de app uit je FTP.</span><div class="field"><label for="ftp1">FTP in watt</label><input id="ftp1" type="number" inputmode="numeric" min="80" max="500" value="${S.set.ftp}"></div><button class="btn ghost" data-act="ftp1">Opslaan</button></div>` : ''}
+    <h1>Wat rijd je vandaag?</h1>
+    <div class="types" role="radiogroup" aria-label="Soort workout">${TYPES.map(x => { const on = !custom && S.pick.type === x.id; return `<button class="type${on ? ' on' : ''}${x.id === 'vrij' ? ' wide' : ''}" style="--c:var(--${x.c})" data-act="type" data-id="${x.id}" role="radio" aria-checked="${on}"><b><i></i>${x.naam}</b><small>${x.kort}</small><span class="tag">${x.zw[0].toUpperCase() + x.zw.slice(1)}</span></button>`; }).join('')}</div>
+    ${vrij ? '' : `<h2>Hoe lang?</h2>
+    <div class="chips">${MINS.map(m => `<button class="chip${S.pick.min === m ? ' on' : ''}" data-act="min" data-m="${m}"${test || custom ? ' disabled' : ''}>${m}</button>`).join('')}<span class="unit">min</span></div>
+    ${test ? '<p class="note">Een ramptest duurt tot je stopt.</p>' : custom ? '<p class="note">Een workout van Claude heeft zijn eigen lengte.</p>' : ''}
+    <h2>Intensiteit</h2>
+    <div class="scale"><button class="iconbtn" data-act="scale" data-d="-5" aria-label="Lichter">−</button><output class="num">${S.pick.scale}%</output><button class="iconbtn" data-act="scale" data-d="5" aria-label="Zwaarder">+</button></div>
+    <p class="note">Geldt voor de stevige blokken. Inrijden en rust blijven gelijk.</p>`}
+    <div class="ftp"><span>FTP <b class="num">${S.set.ftp} W</b></span><button class="link" data-act="settings">Aanpassen</button></div>
+  </section>
+  <section class="preview" aria-live="polite">${preview}
   </section>
   <section class="extra">
     ${S.custom.length ? `<h2>Van Claude</h2><div class="list">${S.custom.map(c => `<div class="row${S.pick.custom === c.id ? ' on' : ''}"><button class="main" data-act="pickc" data-id="${esc(c.id)}"><b>${esc(c.o.n || 'Workout')}</b><small>${durTxt(c.T)}</small></button><button class="link" data-act="delc" data-id="${esc(c.id)}">Verwijder</button></div>`).join('')}</div>` : ''}
-    ${S.hist.length ? `<h2>Laatste ritten</h2><div class="list">${S.hist.slice(0, 6).map((h, i) => `<div class="row"><div class="main"><b>${esc(h.n)}</b><small>${esc(h.d)} · ${Math.round(h.sec / 60)} min · gem. ${h.avg} W · NP ${h.np} W${h.tss ? ' · TSS ' + h.tss : ''}${h.ftp2 ? ' · FTP-test ' + h.ftp2 + ' W' : ''}</small></div><button class="link" data-act="copyh" data-i="${i}">Kopieer</button></div>`).join('')}</div>` : ''}
+    ${S.hist.length ? `<h2>Laatste ritten</h2><div class="list">${S.hist.slice(0, 6).map((h, i) => `<div class="row"><div class="main"><b>${esc(h.n)}</b><small>${esc(h.d)} · ${histLine(h)}</small></div><button class="link" data-act="copyh" data-i="${i}">Kopieer</button></div>`).join('')}</div>` : ''}
     <details class="help"><summary>Goed om te weten</summary><ul>
+      <li>Tijdens een WOD: kies Zelf instellen, kies de zwaarte en tik op Start. Daarna stap je alleen nog op; de teller per keer start vanzelf.</li>
       <li>Bluetooth werkt in Chrome op Android, Windows en Mac. Niet in de Claude-app en niet op een iPad of iPhone.</li>
       <li>Tik bovenaan op Kickr en kies je trainer. Trap even, dan is hij wakker.</li>
       <li>Hartslag: zet op je Garmin hartslag uitzenden aan, of gebruik een borstband.</li>
       <li>Neem je de rit ook op met je Garmin? Start daar een fietsactiviteit binnen zonder workout, anders sturen horloge en app allebei de Kickr aan.</li>
       <li>Sprints rijd je zonder vast wattage: de app zet de Kickr dan op een lichte helling en jij schakelt zelf.</li>
-      <li>Een presentatieklikker werkt: volgende is zwaarder, vorige is lichter, de knop voor een zwart scherm is pauze.</li>
-      <li>Op je tablet: kies in Chrome Toevoegen aan startscherm. Dan opent Wattbord als app, schermvullend.</li>
+      <li>Een presentatieklikker werkt: volgende is zwaarder, vorige is lichter, de knop voor een zwart scherm is pauze (bij Zelf instellen: teller op 0).</li>
+      <li>Op je tablet: kies in Chrome App installeren. Dan opent Wattbord als app, schermvullend.</li>
     </ul></details>
   </section>`;
 }
+const histLine = h => h.free ? `${Math.round(h.sec / 60)} min · ${h.bouts} keer op de fiets · ${mmss(h.ride)} gefietst · ${h.kj} kcal` : `${Math.round(h.sec / 60)} min · gem. ${h.avg} W · NP ${h.np} W${h.tss ? ' · TSS ' + h.tss : ''}${h.ftp2 ? ' · FTP-test ' + h.ftp2 + ' W' : ''}`;
 
 /* ---------- Bluetooth ---------- */
 const U = { ftms: 0x1826, ibd: 0x2ad2, fcp: 0x2ad9, feat: 0x2acc, prange: 0x2ad8, cps: 0x1818, cpm: 0x2a63, wahoo: 'a026e005-0a7d-4ab3-97fa-f1500f9feb8b', hrs: 0x180d, hrm: 0x2a37 };
@@ -478,7 +506,7 @@ class BleTrainer {
   onCp(v) { if (v.byteLength >= 3 && v.getUint8(0) === 0x80 && this.wait) { const w = this.wait; this.wait = null; w(v.getUint8(2)); } }
   async setPower(w) {
     w = Math.round(Math.min(this.pmax > 0 ? this.pmax : 2000, Math.max(this.pmin > 0 ? this.pmin : 0, w)));
-    this.lastW = w; this.free = false;
+    this.lastW = w; this.last = { k: 'power', v: w };
     if (this.mode === 'ftms') {
       let r = await this.cmd([0x05, ...u16(w)]);
       if (r === 5 || r === 4) { await this.cmd([0x00]); await this.cmd([0x07]); r = await this.cmd([0x05, ...u16(w)]); }
@@ -487,21 +515,31 @@ class BleTrainer {
     if (this.mode === 'wahoo') return this.cmd([0x42, ...u16(w)]);
     return 0;
   }
-  async setFree() {
-    this.free = true;
+  async grade(g) {
     if (this.mode === 'ftms') {
-      if (this.feat & (1 << 13)) return this.cmd([0x11, 0, 0, ...u16(100), 40, 51]);
-      if (this.feat & (1 << 2)) return this.cmd([0x04, 30]);
-      return this.cmd([0x05, ...u16(Math.round(S.set.ftp * 1.5))]);
+      const sim = [0x11, 0, 0, ...u16(Math.round(g * 100)), 40, 51];
+      if ((this.feat & (1 << 13)) || !this.feat) {
+        let r = await this.cmd(sim);
+        if (r === 5 || r === 4) { await this.cmd([0x00]); await this.cmd([0x07]); r = await this.cmd(sim); }
+        if (r !== 2 && r !== 3) return r;
+      }
+      if (this.feat & (1 << 2)) return this.cmd([0x04, Math.max(0, Math.min(100, Math.round(g * 10)))]);
+      return this.cmd([0x05, ...u16(Math.round(S.set.ftp * (.45 + g * .08)))]);
     }
-    if (this.mode === 'wahoo') return this.cmd([0x41, 3]);
+    if (this.mode === 'wahoo') return this.cmd([0x41, Math.max(0, Math.min(9, Math.round(g)))]);
     return 0;
+  }
+  setGrade(g) { this.last = { k: 'grade', v: g }; return this.grade(g); }
+  setFree() { this.last = { k: 'free' }; return this.grade(1); }
+  async reapply() {
+    const l = this.last; if (!l) return;
+    if (l.k === 'power') await this.setPower(l.v); else if (l.k === 'grade') await this.setGrade(l.v); else await this.setFree();
   }
   async lost() {
     this.ok = false; this.state = 'weg'; this.onstatus('weg');
     for (let i = 0; i < 6; i++) {
       await sleep(1200 * (i + 1));
-      try { await this.setup(); if (this.free) await this.setFree(); else if (this.lastW != null) await this.setPower(this.lastW); return; } catch (e) { /* try again */ }
+      try { await this.setup(); await this.reapply(); return; } catch (e) { /* try again */ }
     }
     this.state = 'uit'; this.onstatus('uit');
   }
@@ -548,13 +586,15 @@ class DemoTrainer {
   constructor() { this.kind = 'demo'; this.ok = true; this.state = 'ok'; this.mode = 'demo'; this.tw = 0; this.free = false; this.w = 0; this.hr = 72; this.since = 0; this.ondata = () => {}; this.onstatus = () => {}; }
   connect() { this.iv = setInterval(() => this.step(), 1000); return Promise.resolve(); }
   stop() { clearInterval(this.iv); this.ok = false; }
-  setPower(w) { this.tw = w; this.free = false; return Promise.resolve(1); }
+  setPower(w) { this.tw = w; this.free = false; this.how = 'power'; return Promise.resolve(1); }
+  setGrade(g) { this.grade = g; this.free = false; this.how = 'grade'; return Promise.resolve(1); }
   setFree() { this.free = true; this.since = Date.now(); return Promise.resolve(1); }
   step() {
     const r = S.ride, f = S.set.ftp, on = !!r && !r.paused;
     let goal = 0, cad = 0;
     if (on) {
-      if (this.free) { const s = (Date.now() - this.since) / 1000; goal = s < 20 ? f * (3.1 - s * .08) : f * .5; cad = s < 20 ? 116 : 88; }
+      if (r.free) { const ph = r.t % 90, ped = ph >= 10 && ph < 55; goal = ped ? (this.how === 'grade' ? f * (.55 + this.grade * .09) : this.tw) : 0; cad = ped ? 88 + Math.round(Math.random() * 6) : 0; }
+      else if (this.free) { const s = (Date.now() - this.since) / 1000; goal = s < 20 ? f * (3.1 - s * .08) : f * .5; cad = s < 20 ? 116 : 88; }
       else {
         goal = this.tw; cad = 86 + Math.round(Math.random() * 8);
         const cur = r.steps[r.idx];
@@ -660,10 +700,11 @@ function startDemo() {
   closeSheet();
   if (S.trainer && S.trainer.kind === 'ble') S.real = S.trainer;
   const d = new DemoTrainer(); d.ondata = onTrainerData; d.connect();
-  S.trainer = d; pillState(); startRide(current(), true);
+  S.trainer = d; pillState(); startCurrent(true);
 }
+function startCurrent(demo) { if (S.pick.type === 'vrij' && !S.pick.custom) startFree(demo); else startRide(current(), demo); }
 function onStart() {
-  if (S.trainer && S.trainer.ok) return startRide(current(), S.trainer.kind === 'demo');
+  if (S.trainer && S.trainer.ok) return startCurrent(S.trainer.kind === 'demo');
   sheet(`<h3>Kickr nog niet verbonden</h3><p>Verbind eerst je Kickr, of probeer de rit als demo.</p><button class="btn go" data-act="conn-start">Verbind Kickr</button><button class="btn ghost" data-act="demo">Rij als demo</button><button class="btn ghost" data-act="close">Annuleer</button>`);
 }
 function startRide(w, demo) {
@@ -691,6 +732,101 @@ function buildRide() {
   R.tgt = $('#ride .tgt .v'); R.now = $('#ride .now .v'); R.nowBox = $('#ride .now'); R.bias = $('#ride .bias');
   R.cad = $('#ride .m-cad b'); R.hr = $('#ride .m-hr b'); R.kmh = $('#ride .m-kmh b');
   R.marker = $('#ride .marker'); R.cover = $('#ride .cover'); R.skip = $('#ride [data-act="skip"]'); R.pause = $('#ride [data-act="pause"]');
+}
+/* Zelf instellen: one fixed setting, a counter per time you get on the bike */
+function startFree(demo) {
+  closeSheet();
+  const v = vrijCfg();
+  S.ride = { free: true, w: { naam: 'Zelf instellen', type: 'vrij' }, mode: v.mode, grade: v.grade, watt: v.watt, t: 0, last: performance.now(), samples: [], lastSec: -1, bouts: [], bout: null, lastBout: null, idle: 0, shown: -1, demo: !!demo, date: new Date() };
+  audio(); wake(true); full(true);
+  $('#home').hidden = true; $('#top').hidden = true; $('#framed').hidden = true; $('#done').hidden = true; $('#ride').hidden = false;
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  buildFree(); applyFree(); tickFree();
+  TICK = setInterval(tickFree, 250);
+}
+function applyFree() {
+  const r = S.ride, t = S.trainer; if (!r || !t) return;
+  const p = r.mode === 'helling' ? (t.setGrade ? t.setGrade(r.grade) : null) : t.setPower(r.watt);
+  if (p && p.catch) p.catch(() => {});
+}
+function buildFree() {
+  const r = S.ride;
+  $('#ride').innerHTML = `
+  <div class="r-top"><div class="r-step"><span class="r-idx">Zelf instellen</span><span class="r-name">Stap op wanneer je wilt</span><span class="r-cad">De teller start vanzelf als je gaat trappen</span></div><div class="r-total num"><b class="r-el">0:00</b> <span>totaal</span></div></div>
+  <div class="r-clock num idle">0:00</div>
+  <div class="r-watts"><div class="wbox tgt"><div class="lbl">Stand</div><div class="v num">0</div><div class="u fu">helling</div></div><div class="wbox now"><div class="lbl">Jij</div><div class="v num">--</div><div class="u">watt, 3 s gemiddeld</div></div></div>
+  <div class="r-small num"><span class="m-cal"><b>0</b><small>kcal deze keer</small></span><span class="m-cad"><b>--</b><small>rpm</small></span><span class="m-hr"><b>--</b><small>bpm</small></span></div>
+  <div class="r-fig"><div class="bouts"></div></div>
+  <div class="r-next">${r.mode === 'helling' ? 'Zwaarder of lichter: tik op + of −, of schakel gewoon.' : 'Zwaarder of lichter: tik op + of −. Schakelen verandert alleen je cadans.'}</div>
+  <div class="r-ctrl"><button class="sym" data-act="vminus" aria-label="Lichter">−</button><button class="sym" data-act="vplus" aria-label="Zwaarder">+</button><button data-act="vreset">Teller op 0</button><button data-act="stop">Stop</button></div>`;
+  for (const c of ['r-idx', 'r-name', 'r-cad', 'r-el', 'r-clock', 'r-next']) R[c] = $('#ride .' + c);
+  R.tgt = $('#ride .tgt .v'); R.fu = $('#ride .fu'); R.now = $('#ride .now .v'); R.nowBox = $('#ride .now');
+  R.cal = $('#ride .m-cal b'); R.cad = $('#ride .m-cad b'); R.hr = $('#ride .m-hr b'); R.bouts = $('#ride .bouts');
+}
+function tickFree() {
+  const r = S.ride; if (!r || !r.free) return;
+  const now = performance.now(), dt = Math.max(0, (now - r.last) / 1000); r.last = now; r.t += dt;
+  const ped = fresh() && ((S.live.cad || 0) >= 20 || (S.live.w || 0) >= 30);
+  if (ped) {
+    r.idle = 0;
+    if (!r.bout) { r.bout = { t: 0, kj: 0 }; beep(660, .12); }
+    r.bout.t += dt; r.bout.kj += (S.live.w || 0) * dt / 1000;
+  } else if (r.bout) {
+    r.idle += dt;
+    if (r.idle >= 5) { if (r.bout.t >= 3) { r.bouts.push(r.bout); r.lastBout = r.bout; } r.bout = null; }
+  }
+  const whole = Math.floor(r.t);
+  if (whole !== r.lastSec) { r.lastSec = whole; r.samples.push([whole, fresh() ? S.live.w : null, null, fresh() ? S.live.cad : null, hrFresh() ? S.live.hr : null]); }
+  paintFree();
+}
+function paintFree() {
+  const r = S.ride, cur = r.bout || r.lastBout;
+  R['r-clock'].textContent = mmss(cur ? cur.t : 0);
+  R['r-clock'].classList.toggle('idle', !r.bout);
+  R['r-name'].textContent = r.bout ? 'Trappen!' : r.lastBout ? 'Stap weer op wanneer je wilt' : 'Stap op wanneer je wilt';
+  R['r-el'].textContent = mmss(r.t);
+  R.tgt.textContent = r.mode === 'helling' ? gradeTxt(r.grade) : r.watt;
+  R.fu.textContent = r.mode === 'helling' ? 'helling' : 'watt, vast';
+  const w3 = avg3(); R.now.textContent = w3 == null ? '--' : w3;
+  R.cal.textContent = Math.round(cur ? cur.kj : 0);
+  R.cad.textContent = fresh() && S.live.cad != null ? S.live.cad : '--';
+  R.hr.textContent = hrFresh() ? S.live.hr : '--';
+  if (r.shown !== r.bouts.length) {
+    r.shown = r.bouts.length;
+    const n = r.bouts.length, tot = r.bouts.reduce((a, b) => a + b.kj, 0), rt = r.bouts.reduce((a, b) => a + b.t, 0), from = Math.max(0, n - 12);
+    R.bouts.innerHTML = n ? `<div class="btot">Totaal: ${n} keer · ${mmss(rt)} gefietst · ${Math.round(tot)} kcal</div>` + r.bouts.slice(from).map((b, i) => `<span class="bout"><b>${from + i + 1}</b>${mmss(b.t)} · ${Math.round(b.kj)} kcal</span>`).join('') : '<div class="btot">Nog niet gefietst</div>';
+  }
+}
+function vstep(d) {
+  const r = S.ride; if (!r || !r.free) return;
+  if (r.mode === 'helling') r.grade = Math.min(10, Math.max(0, Math.round((r.grade + d * .5) * 10) / 10));
+  else r.watt = Math.min(600, Math.max(50, r.watt + d * 10));
+  S.pick.vrij = { mode: r.mode, grade: r.grade, watt: r.watt }; savePick();
+  applyFree(); paintFree();
+  toast(r.mode === 'helling' ? 'Helling ' + gradeTxt(r.grade) : r.watt + ' W');
+}
+function vreset() {
+  const r = S.ride; if (!r || !r.free) return;
+  if (r.bout) r.bout = { t: 0, kj: 0 }; else r.lastBout = null;
+  paintFree(); toast('Teller op 0');
+}
+function finishFree(r) {
+  const bouts = r.bouts.concat(r.bout && r.bout.t >= 3 ? [r.bout] : []);
+  const kj = bouts.reduce((a, b) => a + b.kj, 0), ride = bouts.reduce((a, b) => a + b.t, 0);
+  const hrs = r.samples.map(x => x[4]).filter(Boolean), cads = r.samples.map(x => x[3]).filter(x => x > 20);
+  const mean = a => a.length ? Math.round(a.reduce((p, c) => p + c, 0) / a.length) : null;
+  const stand = r.mode === 'helling' ? 'helling ' + gradeTxt(r.grade) : r.watt + ' W vast';
+  const e = { free: true, d: dateTxt(r.date), n: 'Zelf instellen, ' + stand, sec: Math.round(r.t), ride: Math.round(ride), bouts: bouts.length, kj: Math.round(kj), avg: ride ? Math.round(kj * 1000 / ride) : 0, hr: mean(hrs), cad: mean(cads), ftp: S.set.ftp, demo: r.demo };
+  if (!r.demo && ride >= 30) { S.hist.unshift(e); S.hist = S.hist.slice(0, 50); store.set('hist', S.hist); }
+  S.lastEntry = e;
+  beep(660, .15); setTimeout(() => beep(880, .3), 200);
+  $('#ride').hidden = true; $('#ride').innerHTML = '';
+  const d = $('#done'); d.hidden = false;
+  const items = [['Totale tijd', mmss(e.sec)], ['Gefietst', mmss(e.ride)], ['Keer op de fiets', e.bouts], ['kcal, schatting', e.kj], ['Gem. tijdens trappen', e.avg + ' W'], ['Hartslag', e.hr ? e.hr + ' bpm' : '--'], ['Cadans', e.cad ? e.cad + ' rpm' : '--'], [r.mode === 'helling' ? 'Helling' : 'Vast wattage', r.mode === 'helling' ? gradeTxt(r.grade) : r.watt + ' W']];
+  d.innerHTML = `<div class="wrap"><p class="kicker">${e.demo ? 'Demo, niet bewaard' : esc(e.d)}</p><h1>Klaar: ${esc(e.n)}</h1>
+    <div class="stats">${items.map(([k, v]) => `<div class="stat"><b>${esc(v)}</b><small>${k}</small></div>`).join('')}</div>
+    ${bouts.length ? `<ol class="blocks">${bouts.map((b, i) => `<li style="--c:var(--z2)"><span class="t">${i + 1}</span><span><i></i>${mmss(b.t)} gefietst</span><span class="w">${Math.round(b.kj)} kcal · ${b.t ? Math.round(b.kj * 1000 / b.t) : 0} W</span></li>`).join('')}</ol>` : ''}
+    <div class="btns"><button class="btn ghost" data-act="copy">Kopieer voor Claude</button><button class="btn go" data-act="home">Terug</button></div></div>`;
 }
 function stepAt(t) {
   const r = S.ride; let i = Math.max(0, r.idx);
@@ -826,6 +962,7 @@ function finish() {
   document.body.classList.remove('paused'); wake(false); full(false);
   if (S.trainer && S.trainer.kind === 'ble' && S.trainer.ok) S.trainer.setPower(Math.round(S.set.ftp * .4)).catch(() => {});
   if (S.trainer && S.trainer.kind === 'demo') { S.trainer.stop(); S.trainer = S.real && S.real.ok ? S.real : null; S.real = null; }
+  if (r.free) return finishFree(r);
   const x = stats(r.samples);
   const e = { d: dateTxt(r.date), n: r.w.naam, sec: x.sec, avg: Math.round(x.avg), np: Math.round(x.np), kj: Math.round(x.kj), hr: x.hr ? Math.round(x.hr) : null, cad: x.cad ? Math.round(x.cad) : null, tss: Math.round(x.tss), ftp: S.set.ftp, ftp2: r.w.type === 'test' && x.best60 > 0 ? Math.round(x.best60 * .75) : null, best60: Math.round(x.best60), IF: x.IF, demo: r.demo };
   if (!r.demo && x.sec >= 60) { S.hist.unshift(e); S.hist = S.hist.slice(0, 50); store.set('hist', S.hist); }
@@ -839,7 +976,7 @@ function finish() {
     ${e.ftp2 ? `<div class="testres"><h3>Geschatte FTP: ${e.ftp2} W</h3><p>Je beste minuut was ${e.best60} W. Driekwart daarvan is je nieuwe FTP-schatting. Nu staat er ${e.ftp} W.</p><button class="btn go" data-act="saveftp" data-v="${e.ftp2}">Gebruik ${e.ftp2} W als FTP</button></div>` : ''}
     <div class="btns"><button class="btn ghost" data-act="copy">Kopieer voor Claude</button><button class="btn go" data-act="home">Terug</button></div></div>`;
 }
-const copyText = e => `Rit op de Kickr (${e.d}): ${e.n}. ${Math.round(e.sec / 60)} min, gem. ${e.avg} W, NP ${e.np} W, ${e.kj} kJ${e.hr ? ', gem. hartslag ' + e.hr : ''}${e.cad ? ', gem. cadans ' + e.cad : ''}, TSS ${e.tss} bij FTP ${e.ftp} W${e.ftp2 ? '. Ramptest: beste minuut ' + e.best60 + ' W, geschatte FTP ' + e.ftp2 + ' W' : ''}.`;
+const copyText = e => e.free ? `${e.n} op de Kickr (${e.d}): ${Math.round(e.sec / 60)} min totaal, ${e.bouts} keer op de fiets, ${mmss(e.ride)} gefietst, ongeveer ${e.kj} kcal, gem. ${e.avg} W tijdens het trappen${e.hr ? ', gem. hartslag ' + e.hr : ''}.` : `Rit op de Kickr (${e.d}): ${e.n}. ${Math.round(e.sec / 60)} min, gem. ${e.avg} W, NP ${e.np} W, ${e.kj} kJ${e.hr ? ', gem. hartslag ' + e.hr : ''}${e.cad ? ', gem. cadans ' + e.cad : ''}, TSS ${e.tss} bij FTP ${e.ftp} W${e.ftp2 ? '. Ramptest: beste minuut ' + e.best60 + ' W, geschatte FTP ' + e.ftp2 + ' W' : ''}.`;
 async function copy(text) {
   try { await navigator.clipboard.writeText(text); toast('Gekopieerd'); }
   catch (e) { sheet(`<h3>Kopieer de tekst</h3><textarea readonly rows="5">${esc(text)}</textarea><button class="btn ghost" data-act="close">Sluiten</button>`); }
@@ -900,7 +1037,12 @@ document.addEventListener('click', e => {
     case 'savesettings': if (setFtp($('#s-ftp').value)) { S.set.sound = $('#s-sound').checked; S.set.voice = $('#s-voice').checked; saveSet(); closeSheet(); renderHome(); toast('Opgeslagen'); } break;
     case 'ftp1': if (setFtp($('#ftp1').value)) { renderHome(); toast('FTP opgeslagen'); } break;
     case 'start': onStart(); break;
-    case 'conn-start': closeSheet(); connectTrainer().then(ok => { if (ok) startRide(current(), false); }); break;
+    case 'vmode': S.pick.vrij = Object.assign(vrijCfg(), { mode: b.dataset.m }); savePick(); renderHome(); break;
+    case 'vset': { const v = vrijCfg(), d = +b.dataset.d; if (v.mode === 'helling') v.grade = Math.min(10, Math.max(0, Math.round((v.grade + d * .5) * 10) / 10)); else v.watt = Math.min(600, Math.max(50, v.watt + d * 10)); S.pick.vrij = v; savePick(); renderHome(); break; }
+    case 'vminus': vstep(-1); break;
+    case 'vplus': vstep(1); break;
+    case 'vreset': vreset(); break;
+    case 'conn-start': closeSheet(); connectTrainer().then(ok => { if (ok) startCurrent(false); }); break;
     case 'demo': startDemo(); break;
     case 'close': closeSheet(); break;
     case 'pause': togglePause(); break;
@@ -920,6 +1062,12 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !$('#sheet').hidden) return closeSheet();
   if (!S.ride || !$('#sheet').hidden || (e.target.closest && e.target.closest('input,textarea'))) return;
   const k = e.key;
+  if (S.ride.free) {
+    if (k === ' ' || k === '.' || k === 'b' || k === 'B') { e.preventDefault(); vreset(); }
+    else if (k === 'ArrowRight' || k === 'PageDown' || k === 'ArrowUp') { e.preventDefault(); vstep(1); }
+    else if (k === 'ArrowLeft' || k === 'PageUp' || k === 'ArrowDown') { e.preventDefault(); vstep(-1); }
+    return;
+  }
   if (k === ' ' || k === '.' || k === 'b' || k === 'B') { e.preventDefault(); togglePause(); }
   else if (k === 'ArrowRight' || k === 'PageDown' || k === 'ArrowUp') { e.preventDefault(); bias(.05); }
   else if (k === 'ArrowLeft' || k === 'PageUp' || k === 'ArrowDown') { e.preventDefault(); bias(-.05); }
